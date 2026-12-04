@@ -1,0 +1,144 @@
+"""Peças de cidade grande: muralha em trechos, torres de muralha, portão, cais, molhe e ruas.
+Mesmo traço da arch.py (luz do noroeste, nanquim que passa do canto, aquarela fora de registro)."""
+from core import *
+import arch
+from arch import wall_face, tower_part, fill, stroke, outline, cast, _arc, STONE
+
+
+def wall_seg(cv, A, B, h, s, rng, broken=False):
+    """trecho de muralha de A a B (pixels). Sombreado quando a face olha para o sudeste."""
+    A, B = np.asarray(A, float), np.asarray(B, float)
+    if A[0] > B[0]: A, B = B, A
+    d = B - A; L = np.hypot(*d)
+    if L < 1: return
+    shaded = d[1] < -.25 * L          # sobe para a direita: face vira para sudeste, fica na sombra
+    lw = max(1.1, s * .016)
+    steep = abs(d[1]) > .75 * L
+    td = np.array([s * .07, -s * .035]) if not steep else np.array([s * .09, 0.])
+    if not broken:
+        cast(cv, [A, B, B + [s * .1, 0]], np.array([s * .3, s * .04]), a=.22)
+        wall_face(cv, A, B, h, rng, s, lw, shaded=shaded, merlons=True, top_depth=td)
+        return
+    # muralha em ruína: pedaços de altura irregular, com vãos e entulho
+    n = max(2, int(L / (s * .22)))
+    for k in range(n):
+        if rng.random() < .3: continue
+        a = A + d * (k / n); b = A + d * ((k + rng.uniform(.6, 1.)) / n)
+        hh = h * rng.uniform(.25, .9)
+        wall_face(cv, a, b, hh, rng, s, lw, shaded=shaded, merlons=rng.random() < .25, top_depth=td)
+    for k in range(int(L / (s * .12))):
+        t = rng.uniform(0, 1); p = A + d * t + [rng.normal(0, s * .05), rng.uniform(0, s * .08)]
+        r = s * rng.uniform(.015, .035)
+        cv.drawOval(skia.Rect(p[0] - r, p[1] - r * .7, p[0] + r, p[1] + r * .7), paint(mix(STONE, P['warm'], .1)))
+        cv.drawOval(skia.Rect(p[0] - r, p[1] - r * .7, p[0] + r, p[1] + r * .7), paint(INK, .7, stroke=max(.7, lw * .5)))
+
+
+def wall_tower(cv, x, y, s, rng, roof='telha', cone=True, h=None, broken=False):
+    lw = max(1.1, s * .016)
+    h = s * .5 if h is None else h
+    cast(cv, [(x - s * .14, y), (x + s * .14, y)], np.array([s * .35, s * .05]), a=.25)
+    if broken:
+        rt, ry = arch.round_body(cv, x, y, s * .13, h * rng.uniform(.35, .6), rng, s, lw, taper=.05, slits=1)
+        return
+    tower_part(cv, x, y, s * .13, h, rng, s, lw, roof=roof, cone=cone, flag_=cone and rng.random() < .35)
+
+
+def gatehouse(cv, x, y, s, rng, roof='telha'):
+    """portão da cidade: bloco com arco escuro e duas torres redondas."""
+    lw = max(1.2, s * .016)
+    w, h = s * .42, s * .42
+    A, B = np.array([x - w / 2, y]), np.array([x + w / 2, y])
+    cast(cv, [A, B, B + [s * .1, 0]], np.array([s * .4, s * .05]), a=.25)
+    wall_face(cv, A, B, h, rng, s, lw, merlons=True)
+    gate = np.vstack([[(x - s * .075, y)], _arc(x, y - h * .5, s * .075, s * .08, 9, np.pi, 2 * np.pi), [(x + s * .075, y)]])
+    gp = fill(cv, gate, mix(INK, P['shd'], .3), rng, s, shift=False)
+    cv.save(); cv.clipPath(gp, doAntiAlias=True)
+    for t in np.linspace(-.06, .06, 4):
+        stroke(cv, (x + s * t, y), (x + s * t, y - h), lw * .5, rng, over=0, color=mix(P['rock'], P['warm'], .2), alpha=.8)
+    cv.restore()
+    ink(cv, gate, lw, rng, taper=(0, 0), var=.2, shade_side=False, smooth=False)
+    for sx in (-1, 1):
+        tower_part(cv, x + sx * w * .55, y + s * .01, s * .11, h * 1.4, rng, s * .8, lw, roof=roof, cone=True, flag_=sx < 0)
+
+
+def _band(pts):
+    p = skia.Path(); p.moveTo(*pts[0])
+    for q in pts[1:]: p.lineTo(*q)
+    return p
+
+
+def quay(cv, pts, w, rng, rough=False):
+    """cais de pedra (ou molhe de blocos, se rough) ao longo de uma linha."""
+    pts = np.asarray(pts, float)
+    p = _band(pts)
+
+    def st(c, a, ww, cap=True):
+        pt = paint(c, a, stroke=ww); pt.setStrokeJoin(skia.Paint.kRound_Join)
+        pt.setStrokeCap(skia.Paint.kRound_Cap if cap else skia.Paint.kButt_Cap); cv.drawPath(p, pt)
+    stone = mix(P['rock'], P['wall'], .45)
+    cv.save(); cv.translate(w * .12, w * .2); st(mix(SHD, INK, .3), .35, w * 1.1); cv.restore()
+    st(P['foam'], .55, w * 1.5)
+    st(INK, .95, w + 3.2)
+    st(stone, 1, w)
+    st(mix(stone, P['warm'], .35), .8, w * .35)
+    # juntas dos blocos, perpendiculares à linha
+    seg = np.diff(pts, axis=0); Ls = np.hypot(seg[:, 0], seg[:, 1]); cum = np.r_[0, np.cumsum(Ls)]
+    step = w * (.7 if not rough else .55); t = step * .5
+    while t < cum[-1]:
+        i = min(np.searchsorted(cum, t) - 1, len(seg) - 1); i = max(i, 0)
+        u = seg[i] / max(Ls[i], 1e-6); nrm = np.array([-u[1], u[0]])
+        c = pts[i] + u * (t - cum[i])
+        if rough:
+            r = w * rng.uniform(.18, .3); c2 = c + nrm * rng.uniform(-.3, .3) * w
+            cv.drawOval(skia.Rect(c2[0] - r, c2[1] - r * .75, c2[0] + r, c2[1] + r * .75), paint(stone * rng.uniform(.88, 1.08)))
+            cv.drawOval(skia.Rect(c2[0] - r, c2[1] - r * .75, c2[0] + r, c2[1] + r * .75), paint(INK, .75, stroke=1.1))
+        else:
+            a, b = c - nrm * w * .48, c + nrm * w * .48
+            stroke(cv, a, b, 1.0, rng, over=0, color=mix(stone, INK, .5), alpha=.6)
+        t += step * rng.uniform(.8, 1.2)
+
+
+def street(cv, pts, w, rng):
+    pts = np.asarray(pts, float); p = _band(pts)
+
+    def st(c, a, ww, dash=None):
+        pt = paint(c, a, stroke=ww); pt.setStrokeCap(skia.Paint.kRound_Cap); pt.setStrokeJoin(skia.Paint.kRound_Join)
+        if dash: pt.setPathEffect(skia.DashPathEffect.Make(dash, 0.))
+        cv.drawPath(p, pt)
+    st(mix(C('#b9a47f'), INK, .25), .55, w + 3)
+    st(mix(C('#e8dcbc'), C('#d6c49c'), .4), 1, w)
+    st(mix(C('#f4ead0'), C('#e8dcbc'), .3), .6, w * .4)
+    st(mix(C('#b9a47f'), INK, .2), .35, 1.2, [3., 6.])
+
+
+def plaza(cv, x, y, rx, ry, rng):
+    """praça calçada em elipse, com borda de pedra."""
+    p = skia.Path(); p.addOval(skia.Rect(x - rx, y - ry, x + rx, y + ry))
+    cv.drawPath(p, paint(mix(C('#e8dcbc'), C('#f4ead0'), .4)))
+    cv.save(); cv.clipPath(p, doAntiAlias=True)
+    for r in np.arange(rx * .2, rx, 9):
+        q = skia.Path(); q.addOval(skia.Rect(x - r, y - r * ry / rx, x + r, y + r * ry / rx))
+        cv.drawPath(q, paint(mix(C('#b9a47f'), INK, .15), .22, stroke=1.))
+    cv.restore()
+    cv.drawPath(p, paint(mix(C('#b9a47f'), INK, .3), .8, stroke=2.4))
+
+
+def stall(cv, x, y, s, rng, col):
+    """barraca de feira: tampo de madeira e toldo listrado."""
+    lw = max(1., s * .03)
+    cast(cv, [(x - s * .35, y), (x + s * .35, y)], np.array([s * .3, s * .05]), a=.25)
+    for px in (x - s * .3, x + s * .3):
+        stroke(cv, (px, y), (px, y - s * .45), lw, rng, over=0, color=mix(P['wood'], INK, .3))
+    tbl = [(x - s * .34, y - s * .12), (x + s * .34, y - s * .12), (x + s * .3, y - s * .2), (x - s * .3, y - s * .2)]
+    fill(cv, tbl, P['wood'], rng, s, shift=False); outline(cv, tbl, lw * .8, rng, over=0)
+    aw = [(x - s * .42, y - s * .4), (x + s * .42, y - s * .4), (x + s * .32, y - s * .62), (x - s * .32, y - s * .62)]
+    ap = fill(cv, aw, col, rng, s, shift=False)
+    cv.save(); cv.clipPath(ap, doAntiAlias=True)
+    for t in np.linspace(-.42, .42, 7)[::2]:
+        q = [(x + s * t, y - s * .4), (x + s * (t + .12), y - s * .4), (x + s * (t + .09), y - s * .62), (x + s * (t - .03), y - s * .62)]
+        cv.drawPath(path_from(np.array(q), True), paint(P['wall'], .85))
+    cv.restore()
+    outline(cv, aw, lw, rng)
+    for k in range(3):
+        cx = x + s * rng.uniform(-.25, .25)
+        cv.drawCircle(cx, y - s * .24, s * .04, paint(rng.choice([C('#c96b3c'), C('#d9b24a'), C('#8aa05a'), C('#b5473c')])))

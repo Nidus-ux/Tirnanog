@@ -1,0 +1,372 @@
+"""Velha Pulchritus: cidade portuária murada, com a cidade velha em ruínas do outro lado do rio.
+
+Lê o que preparar.py gerou (fields_base.npz, objects_base.pkl), tira a vegetação e os objetos que
+ficavam no lugar da cidade, acrescenta muralhas, ruas, casas, porto e ruínas, e grava fields.npz e
+objects.pkl, que é o que pintar.py usa. Também ajusta a cidade e os navios ancorados em data.json.
+No fim, lista os blocos que precisam ser repintados."""
+import sys, json, math, pickle, zlib
+from pathlib import Path
+import numpy as np
+from scipy import ndimage as ndi
+from scipy.spatial import cKDTree
+from matplotlib.path import Path as MPath
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from caminhos import SAIDA, SITE  # noqa: E402
+
+WD = str(SAIDA)
+F = dict(np.load(f'{WD}/fields_base.npz'))
+OBJ = pickle.load(open(f'{WD}/objects_base.pkl', 'rb'))
+WW = 2048
+
+
+def at(name, x, y, order=1):
+    x = np.atleast_1d(np.asarray(x, float)); y = np.atleast_1d(np.asarray(y, float))
+    return ndi.map_coordinates(F[name], [np.clip(y - .5, 0, WW - 1), np.clip(x - .5, 0, WW - 1)], order=order, mode='nearest')
+
+
+def h01(ix, iy, salt):
+    a = (np.asarray(ix, np.int64) * 73856093) ^ (np.asarray(iy, np.int64) * 19349663) ^ (np.int64(salt) * 83492791)
+    a = (a ^ (a >> 13)) * 1274126177
+    a = a ^ (a >> 16)
+    return ((a & 0xFFFFFF).astype(np.float64)) / 0x1000000
+
+
+NEW = []
+oid = [900000]   # contador próprio, para não mexer nas sementes dos objetos do resto do mapa
+
+
+def add(_k, x, y, bb, **kw):
+    oid[0] += 1
+    sd = int(h01(int(round(x * 16)), int(round(y * 16)), zlib.crc32(_k.encode()) % 100003) * 2 ** 30) + oid[0] % 7
+    NEW.append(dict(k=_k, x=float(x), y=float(y), bb=tuple(float(v) for v in bb), seed=sd, **kw))
+
+
+rng = np.random.default_rng(77)
+
+# ---------------- geometria ----------------
+# margem norte do rio, de leste para oeste (rio + 3 unidades)
+bank = []
+for x in np.arange(338, 217, -4.):
+    col = F['riv'][1295:1360, int(x)]
+    ys = np.nonzero(col < 0)[0]
+    yb = 1295 + ys[0] - 3.2 if len(ys) else bank[-1][1]
+    bank.append((x, yb))
+bank = np.array(bank)
+bank[:, 1] = ndi.gaussian_filter1d(bank[:, 1], 1.2, mode='nearest')
+WALL = np.vstack([[(262, 1201), (275, 1197), (288, 1194.5), (304, 1193.5), (320, 1195), (336, 1202), (349, 1214), (356, 1230),
+                   (358, 1248), (355, 1266), (349, 1284), (342, 1300), (338, 1313)], bank])
+# o muro termina na água: corta pontos que caem fora da terra
+while at('coast', *WALL[-1])[0] < 1.5: WALL = WALL[:-1]
+GATES = {'N': (304, 1193.6), 'E': (357.6, 1250), 'SE': (342, 1300),
+         'S': (290., float(np.interp(290, bank[::-1, 0], bank[::-1, 1])))}   # o portão sul fica na margem
+
+poly = np.vstack([WALL, [(200, WALL[-1][1]), (200, 1190), (262, 1190)]])
+ii, jj = np.mgrid[1150:1420, 180:420]
+pts = np.c_[jj.ravel() + .5, ii.ravel() + .5]
+inside = MPath(poly).contains_points(pts).reshape(ii.shape) & (F['coast'][1150:1420, 180:420] > 0) & (F['riv'][1150:1420, 180:420] > 0)
+CITY = np.zeros((WW, WW), bool); CITY[1150:1420, 180:420] = inside
+
+# cidade velha (ruínas) ao sul do rio
+OLDW = np.array([(222, 1362), (230, 1378), (246, 1390), (268, 1397), (292, 1394), (310, 1382), (320, 1362), (322, 1342), (318, 1330)])
+opoly = np.vstack([OLDW, [(300, 1322), (262, 1326), (246, 1345), (225, 1352), (200, 1352), (200, 1362)]])
+OLD = np.zeros((WW, WW), bool)
+OLD[1150:1420, 180:420] = MPath(opoly).contains_points(pts).reshape(ii.shape) & (F['coast'][1150:1420, 180:420] > 0) & (F['riv'][1150:1420, 180:420] > 1)
+
+dC = ndi.distance_transform_edt(~CITY).astype(np.float32)      # distância até a cidade, do lado de fora
+dO = ndi.distance_transform_edt(~OLD).astype(np.float32)
+
+
+def dpoly(p, line):
+    p = np.atleast_2d(p); best = np.full(len(p), 1e9)
+    for a, b in zip(line[:-1], line[1:]):
+        a, b = np.asarray(a, float), np.asarray(b, float); d = b - a; L2 = max(d @ d, 1e-9)
+        t = np.clip(((p - a) @ d) / L2, 0, 1); q = a + t[:, None] * d
+        best = np.minimum(best, np.hypot(*(p - q).T))
+    return best
+
+
+# ---------------- ruas ----------------
+PZ = (300., 1252.)
+STREETS = [
+    [GATES['N'], (303, 1206), (301, 1222), (300, 1238), (300, 1245)],
+    [(300, 1259), (301, 1272), (296, 1290), GATES['S']],
+    [(310, 1252), (324, 1249), (340, 1249), GATES['E']],
+    [(290, 1251), (280, 1247), (268, 1243)],
+    [(307, 1257), (320, 1271), (332, 1287), GATES['SE']],
+    [(270, 1205), (271, 1222), (270, 1240), (266, 1258), (255, 1272), (240, 1282), (229, 1296), (225, 1312), (226, 1328)],
+    [(296, 1290), (276, 1292), (256, 1297), (238, 1304), (229, 1312)],
+    [(301, 1222), (318, 1218), (330, 1222)],
+    [(320, 1271), (306, 1282), (296, 1290)],
+    [(255, 1272), (262, 1284), (276, 1292)],
+]
+STREETS = [np.array(s, float) for s in STREETS]
+SW = 2.0   # meia largura da rua em unidades
+for s in STREETS:
+    add('street', s[:, 0].mean(), s[:, 1].mean(), (s[:, 0].min() - 3, s[:, 1].min() - 3, s[:, 0].max() + 3, s[:, 1].max() + 3), pts=s.tolist(), flat=True, w=SW * 2)
+
+# estrada do portão sudeste: segue a trilha antiga até a ponte de (460,1351)
+
+
+def passes(o, *pts):
+    p = np.array(o['pts'])
+    return all(np.hypot(*(p - q).T).min() < 2 for q in pts)
+
+
+trail = next(np.array(o['pts']) for o in OBJ if o['k'] == 'trail' and passes(o, (343, 1305), (391, 1400)))
+seg = np.array([q for q in trail if q[1] > 1303])
+if np.hypot(*(seg[0] - GATES['SE'])) > np.hypot(*(seg[-1] - GATES['SE'])): seg = seg[::-1]
+road = np.vstack([[GATES['SE']], seg])
+for o in OBJ:
+    if o['k'] == 'trail' and passes(o, (460, 1351), (391, 1400)):
+        t2 = np.array(o['pts']); t2 = t2[t2[:, 0] <= 461]
+        if np.hypot(*(t2[0] - road[-1])) > np.hypot(*(t2[-1] - road[-1])): t2 = t2[::-1]
+        road = np.vstack([road, t2])
+add('road', road[:, 0].mean(), road[:, 1].mean(), (road[:, 0].min() - 3, road[:, 1].min() - 3, road[:, 0].max() + 3, road[:, 1].max() + 3), pts=road.tolist(), flat=True)
+# estrada leste: do portão até o subúrbio
+east = np.array([GATES['E'], (366, 1251), (376, 1254), (388, 1257), (398, 1258)])
+add('road', east[:, 0].mean(), east[:, 1].mean(), (east[:, 0].min() - 3, east[:, 1].min() - 3, east[:, 0].max() + 3, east[:, 1].max() + 3), pts=east.tolist(), flat=True)
+ROADS = [road, east]
+
+
+def bridge_at(x, y, ang, main=1):
+    w = float(at('wNew', x, y)[0]) if at('vNew', x, y)[0] < 1 else 2.8
+    w = max(w, 1.8); Lb = 2 * (w + .6) + 3.4; r_ = Lb * .6 + 2
+    add('bridge', x, y, (x - r_, y - r_, x + r_, y + r_), ang=float(ang), L=Lb, main=main, flat=True)
+
+
+# ponte do portão sul para a cidade velha
+col = F['riv'][1300:1340, 290]; ys = np.nonzero(col < 0)[0]
+bridge_at(290, 1300 + (ys[0] + ys[-1]) / 2 + .5, math.pi / 2)
+# ponte da estrada onde a trilha cruzava o rio a vau
+for k in range(1, len(road)):
+    if at('riv', *road[k])[0] < 0:
+        a = road[k - 1]; b = road[min(k + 3, len(road) - 1)]
+        bridge_at(road[k][0], road[k][1] + 1, math.atan2(b[1] - a[1], b[0] - a[0])); break
+oldst = np.array([(290, 1323), (286, 1336), (276, 1352), (262, 1366), (246, 1376)])
+add('street', oldst[:, 0].mean(), oldst[:, 1].mean(), (oldst[:, 0].min() - 3, oldst[:, 1].min() - 3, oldst[:, 0].max() + 3, oldst[:, 1].max() + 3), pts=oldst.tolist(), flat=True, w=3.2, worn=True)
+
+# ---------------- cais, molhe, píeres ----------------
+cpts = []
+for y in np.arange(1203, 1262, 3.):
+    row = F['coast'][int(y), 240:280]; xs = np.nonzero(row > 0)[0]; cpts.append((240 + xs[0] - .2, y))
+quayN = np.array(cpts); quayN[:, 0] = ndi.gaussian_filter1d(quayN[:, 0], 1.5, mode='nearest')
+add('quay', quayN[:, 0].mean(), quayN[:, 1].mean(), (quayN[:, 0].min() - 4, quayN[:, 1].min() - 4, quayN[:, 0].max() + 4, quayN[:, 1].max() + 4), pts=quayN.tolist(), flat=True, w=2.2)
+cpts = []
+for y in np.arange(1288, 1336, 3.):
+    row = F['coast'][int(y), 200:240]; xs = np.nonzero(row > 0)[0]; cpts.append((200 + xs[0] - .2, y))
+quayW = np.array(cpts); quayW[:, 0] = ndi.gaussian_filter1d(quayW[:, 0], 1.5, mode='nearest')
+add('quay', quayW[:, 0].mean(), quayW[:, 1].mean(), (quayW[:, 0].min() - 4, quayW[:, 1].min() - 4, quayW[:, 0].max() + 4, quayW[:, 1].max() + 4), pts=quayW.tolist(), flat=True, w=2.2)
+mole = np.array([(253, 1270), (247, 1264), (241, 1259), (235, 1255), (230, 1253)])
+add('quay', mole[:, 0].mean(), mole[:, 1].mean(), (mole[:, 0].min() - 4, mole[:, 1].min() - 4, mole[:, 0].max() + 4, mole[:, 1].max() + 4), pts=mole.tolist(), flat=True, w=3.0, rough=True)
+add('lighthouse', 229, 1253.5, (229 - 9, 1253.5 - 17, 229 + 9, 1253.5 + 3), s=12)
+PIERS = [(quayN[k][0] - .8, quayN[k][1]) for k in (2, 6, 10, 14, 18)] + [(quayW[k][0] - .8, quayW[k][1]) for k in (3, 8, 13)]
+for i, (x, y) in enumerate(PIERS):
+    add('pier', x, y, (x - 22, y - 22, x + 22, y + 22), ang=float(math.pi + (rng.normal(0, .05))), flat=True, L=11 + 4 * (i % 2), boat=bool(i % 3 != 1))
+
+# ---------------- muralhas, torres e portões ----------------
+S_WALL = 70 / 8   # escala das peças de muralha, em unidades
+
+
+def wall_line(line, broken=False, h=2.6, tower_every=24., skip=()):
+    segs = []
+    for a, b in zip(line[:-1], line[1:]):
+        a, b = np.asarray(a, float), np.asarray(b, float); L = np.hypot(*(b - a)); n = max(1, int(L / 6))
+        for k in range(n):
+            p, q = a + (b - a) * k / n, a + (b - a) * (k + 1) / n
+            mid = (p + q) / 2
+            if any(np.hypot(*(mid - np.asarray(g))) < 4.2 for g in skip): continue
+            if at('riv', *mid)[0] < .5 or at('coast', *mid)[0] < .5: continue
+            segs.append((p, q))
+    for p, q in segs:
+        y_ = max(p[1], q[1])
+        add('wall', (p[0] + q[0]) / 2, y_, (min(p[0], q[0]) - 2, min(p[1], q[1]) - 4, max(p[0], q[0]) + 2, y_ + 1),
+            A=p.tolist(), B=q.tolist(), h=h * (.85 if broken else 1), broken=broken)
+    # torres nos vértices, sem ficarem coladas umas nas outras
+    last = None
+    for v in line:
+        v = np.asarray(v, float)
+        if any(np.hypot(*(v - np.asarray(g))) < 6 for g in skip): continue
+        if at('coast', *v)[0] < 1 or at('riv', *v)[0] < 1: continue
+        if last is not None and np.hypot(*(v - last)) < tower_every * .6: continue
+        add('wtower', v[0], v[1] + .3, (v[0] - 4, v[1] - 11, v[0] + 4, v[1] + 2), s=S_WALL, roof=str(rng.choice(['telha', 'telha', 'ardósia'])),
+            cone=bool(rng.random() < .7), broken=broken)
+        last = v
+
+
+gate_pts = [GATES['N'], GATES['E'], GATES['SE'], GATES['S']]
+wall_line(WALL, skip=gate_pts)
+for g in gate_pts:
+    add('gate', g[0], g[1] + .4, (g[0] - 7, g[1] - 9, g[0] + 7, g[1] + 2), s=S_WALL * 1.15)
+wall_line(OLDW, broken=True, h=3.2, tower_every=30)
+
+# ---------------- edifícios notáveis ----------------
+LAND = []   # áreas reservadas: (x, y, meia largura, quanto sobe, quanto desce)
+
+
+def reserve(x, y, rx, up, down):
+    LAND.append((x, y, rx, up, down))
+
+
+add('castle', 337, 1234, (337 - 19 * 1.2, 1234 - 19 * 2.0, 337 + 19 * 1.5, 1234 + 19 * .5), s=19)   # paço do governador
+reserve(340, 1234, 20, 26, 5)
+add('temple', 280, 1277, (280 - 14, 1277 - 21, 280 + 19, 1277 + 6), s=19)                           # catedral
+reserve(282, 1277, 15, 18, 6)
+add('plaza', PZ[0], PZ[1], (PZ[0] - 13, PZ[1] - 9, PZ[0] + 13, PZ[1] + 9), rx=11.5, ry=7.5, flat=True)
+reserve(PZ[0], PZ[1], 12.5, 10, 8)
+add('well', PZ[0], PZ[1] + 1, (PZ[0] - 5, PZ[1] - 6, PZ[0] + 5, PZ[1] + 3), s=6.5)
+COLS = ['#b5473c', '#58698c', '#d9b24a', '#5f9c8c', '#a3473b', '#7d5a8c']
+for k, (dx, dy) in enumerate([(-8, -3), (-5, 4.5), (6, -4), (8, 3.5), (-1, -5.5), (2, 5.5)]):
+    add('stall', PZ[0] + dx, PZ[1] + dy, (PZ[0] + dx - 4, PZ[1] + dy - 5, PZ[0] + dx + 4, PZ[1] + dy + 2), s=4.2, col=COLS[k])
+add('tower', 322, 1262, (322 - 6, 1262 - 24, 322 + 7, 1262 + 3), s=16, roof='cobre', crenel=False)        # torre da guilda
+reserve(322, 1262, 4, 6, 3)
+add('tower', 244, 1300, (244 - 6, 1300 - 22, 244 + 7, 1300 + 3), s=14, roof='ardósia', crenel=True)      # alfândega
+reserve(244, 1300, 4, 6, 3)
+
+# ---------------- casas ----------------
+SPOTS = []
+
+
+def free(x, y, r):
+    return all((x - a) ** 2 + ((y - b) * 1.25) ** 2 > (r + c) ** 2 for a, b, c in SPOTS)
+
+
+def reserved(x, y, s):
+    for (cx, cy, rx, up, down) in LAND:
+        if cx - rx - s * .7 < x < cx + rx + s * .3 and cy - up < y < cy + down + s * .2: return True
+    return False
+
+
+def ok_house(x, y, s, mask=CITY, wall=WALL, wallgap=2.3):
+    foot = np.array([(x - s * .35, y), (x + s * .75, y), (x + s * .75, y - s * .35), (x - s * .35, y - s * .35)])
+    if not mask[np.clip(foot[:, 1].astype(int), 0, WW - 1), np.clip(foot[:, 0].astype(int), 0, WW - 1)].all(): return False
+    if (at('coast', foot[:, 0], foot[:, 1]) < 2.0).any() or (at('riv', foot[:, 0], foot[:, 1]) < 1.6).any(): return False
+    if wall is not None and dpoly(foot, wall).min() < wallgap: return False
+    for s_ in STREETS + ROADS + [oldst]:
+        if dpoly(foot, s_).min() < SW + .25: return False
+    for q in (quayN, quayW, mole):
+        if dpoly(foot, q).min() < 3: return False
+    if reserved(x, y, s): return False
+    return True
+
+
+ROOFS = ['telha'] * 7 + ['ardósia'] * 3
+nh = 0
+# primeira passada: fileiras desencontradas com um pouco de desvio, que dão cara de quarteirão
+for row, y in enumerate(np.arange(1199, 1346, 3.6)):
+    for x in np.arange(214 + (row % 2) * 2.7, 362, 5.4):
+        xx = x + rng.normal(0, .9); yy = y + rng.normal(0, .6)
+        s = rng.uniform(4.4, 6.0)
+        core_ = math.hypot((xx - PZ[0]) / 40, (yy - PZ[1]) / 35) < 1
+        if not free(xx, yy, s * .4) or not ok_house(xx, yy, s): continue
+        near_port = at('coast', xx, yy)[0] < 9
+        kind = str(rng.choice(['long', 'long', 'gable']) if near_port else rng.choice(['sobrado', 'sobrado', 'gable', 'long'] if core_ else ['gable', 'gable', 'long', 'sobrado']))
+        roof = 'ardósia' if near_port and rng.random() < .55 else str(rng.choice(ROOFS))
+        SPOTS.append((xx, yy, s * .4)); nh += 1
+        add('house', xx, yy, (xx - s * .6, yy - s * 1.6, xx + s * 1.1, yy + s * .2), s=s * (1.12 if kind == 'sobrado' else 1), roof=roof, kind=kind,
+            timber=bool(rng.random() < .28), city=True)
+# segunda passada: casas menores preenchendo os vãos
+for k in range(9000):
+    xx, yy = rng.uniform(214, 360), rng.uniform(1197, 1346)
+    if not CITY[int(yy), int(xx)]: continue
+    s = rng.uniform(3.9, 5.0)
+    if not free(xx, yy, s * .4) or not ok_house(xx, yy, s): continue
+    near_port = at('coast', xx, yy)[0] < 9
+    kind = str(rng.choice(['long', 'gable']) if near_port else rng.choice(['gable', 'gable', 'long', 'sobrado']))
+    roof = 'ardósia' if near_port and rng.random() < .55 else str(rng.choice(ROOFS))
+    SPOTS.append((xx, yy, s * .4)); nh += 1
+    add('house', xx, yy, (xx - s * .6, yy - s * 1.6, xx + s * 1.1, yy + s * .2), s=s * (1.12 if kind == 'sobrado' else 1), roof=roof, kind=kind,
+        timber=bool(rng.random() < .28), city=True)
+print('casas na cidade', nh)
+# subúrbio a leste e casas ao longo da estrada
+for k in range(140):
+    if k < 80:
+        xx = rng.uniform(362, 400); yy = rng.uniform(1240, 1272)
+        if math.hypot(xx - 362, (yy - 1254) * 1.4) > 34: continue
+    else:
+        t = rng.integers(2, min(len(road), 40)); xx, yy = road[t] + rng.normal(0, 5, 2)
+    s = rng.uniform(4.6, 5.8)
+    foot = np.array([(xx - s * .35, yy), (xx + s * .75, yy), (xx + s * .75, yy - s * .35), (xx - s * .35, yy - s * .35)])
+    if CITY[int(yy), int(xx)] or dC[int(yy), int(xx)] < 4 or (at('riv', foot[:, 0], foot[:, 1]) < 2).any() or (at('coast', foot[:, 0], foot[:, 1]) < 2).any(): continue
+    if min(dpoly(foot, r_).min() for r_ in ROADS) < 2.6 or not free(xx, yy, s * .5): continue
+    if at('rot', xx, yy)[0] > .1 or at('ash', xx, yy)[0] > .1: continue
+    SPOTS.append((xx, yy, s * .5)); nh += 1
+    add('house', xx, yy, (xx - s * .6, yy - s * 1.4, xx + s * 1.1, yy + s * .2), s=s, roof=str(rng.choice(['telha', 'telha', 'palha'])), kind=str(rng.choice(['gable', 'long'])), timber=bool(rng.random() < .3))
+add('windmill', 396, 1246, (396 - 6, 1246 - 22, 396 + 14, 1246 + 3), s=14)
+SPOTS.append((397, 1246, 6))
+print('casas', nh)
+
+# ---------------- cidade velha: ruínas ----------------
+nr = 0
+RU = [(276, 1366, 19), (300, 1352, 15), (252, 1380, 14), (236, 1366, 12), (288, 1384, 13), (262, 1348, 11), (308, 1372, 12), (244, 1356, 10), (272, 1388, 10), (296, 1338, 10)]
+for (x, y, s) in RU:
+    if not OLD[int(y), int(x)] or at('riv', x, y)[0] < 3: continue
+    add('ruin', x, y, (x - s * .9, y - s * 1.3, x + s * .9, y + s * .3), s=s)
+    SPOTS.append((x, y, s * .55)); nr += 1
+for k in range(90):
+    x, y = rng.uniform(222, 322), rng.uniform(1326, 1398)
+    if not OLD[int(y), int(x)] or at('riv', x, y)[0] < 2.5 or not free(x, y, 2): continue
+    if dpoly(np.array([[x, y]]), oldst).min() < 2.2: continue
+    r = rng.random()
+    if r < .45:
+        add('rock', x, y, (x - 3, y - 3, x + 3, y + 2), r=float(rng.uniform(.9, 1.8)))
+    elif r < .75:
+        s = rng.uniform(6, 9); add('ruin', x, y, (x - s * .9, y - s * 1.3, x + s * .9, y + s * .3), s=s); nr += 1
+    else:
+        add('stones', x, y, (x - 7, y - 6, x + 7, y + 4), R=float(rng.uniform(3.5, 5)))
+    SPOTS.append((x, y, 2.5))
+print('ruínas', nr)
+
+# ---------------- campos globais ----------------
+# urb: 1 na cidade (chão calçado), .5 na cidade velha (calçamento quebrado)
+urb = np.zeros((WW, WW), np.float32)
+urb[CITY] = 1.
+urb = np.maximum(urb, OLD * .5)
+urb = ndi.gaussian_filter(urb, .9)
+urb[~(F['coast'] > 0)] = 0
+F['urb'] = urb.astype(np.float32)
+clear = np.maximum(np.clip(1 - (dC - 2) / 6, 0, 1), np.clip(1 - dO / 3, 0, 1) * .45)
+F['dec'] = (F['dec'] - clear * 40).astype(np.float32)
+F['pine'] = (F['pine'] - clear * 40).astype(np.float32)
+F['farm'] = (F['farm'] * (1 - np.clip(1 - dC / 4, 0, 1))).astype(np.float32)
+
+# ---------------- objetos que saem para dar lugar à cidade ----------------
+NAT = {'tree', 'pine', 'bush', 'flowers', 'tuft', 'rock', 'reeds', 'field', 'house', 'ruin', 'dead', 'well', 'haystack', 'stones'}
+spt = np.array([(a, b, c) for a, b, c in SPOTS])
+kd = cKDTree(spt[:, :2])
+keep = []; removed = []
+for o in OBJ:
+    if o['k'] in NAT:
+        x, y = o['x'], o['y']; xi, yi = int(np.clip(x, 0, WW - 1)), int(np.clip(y, 0, WW - 1))
+        drop = dC[yi, xi] < 5
+        if not drop and OLD[yi, xi]:
+            d, j = kd.query([x, y]); drop = d < spt[j, 2] + 3.5 or h01(int(x * 4), int(y * 4), 991) < .5 or o['k'] in ('field', 'house', 'ruin')
+        if not drop:
+            pts_ = np.array([[x, y]])
+            if min(dpoly(pts_, r_).min() for r_ in ROADS) < 3.2: drop = True
+            elif dC[yi, xi] < 40:
+                d, j = kd.query([x, y]); drop = d < spt[j, 2] + 2.5
+        if drop:
+            removed.append(o); continue
+    keep.append(o)
+print('removidos', len(removed), {k: sum(1 for o in removed if o['k'] == k) for k in NAT})
+OBJ2 = keep + NEW
+pickle.dump(OBJ2, open(f'{WD}/objects.pkl', 'wb'))
+np.savez(f'{WD}/fields.npz', **F)
+print('novos', len(NEW), 'total', len(OBJ2))
+
+# ---------------- visualizador: rótulo da cidade e navios ancorados ----------------
+dj = SITE / 'data.json'
+d = json.load(open(dj))
+for p in d['places']:
+    if p['n'] == 'Velha Pulchritus':
+        p.update(t='porto', x=298.0, y=1286.0)
+d['harbor'] = [[243, 1213, 3.1], [239, 1236, 0.2], [219, 1270, 2.9], [205, 1302, 3.3], [203, 1326, 0.1], [251, 1190, 3.0]]
+json.dump(d, open(dj, 'w'), ensure_ascii=False, separators=(',', ':'))
+
+# ---------------- blocos afetados ----------------
+boxes = [o['bb'] for o in removed + NEW]
+ys, xs = np.nonzero(urb > 1e-4)
+boxes.append((xs.min() - 1, ys.min() - 1, xs.max() + 2, ys.max() + 2))
+blocos = sorted({(i, j) for (x0, y0, x1, y1) in boxes for i in range(int(x0 // 128), int(x1 // 128) + 1) for j in range(int(y0 // 128), int(y1 // 128) + 1)})
+print('repintar:', ' '.join(f'{i} {j}' for i, j in blocos))
