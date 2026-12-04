@@ -86,22 +86,69 @@ def dpoly(p, line):
     return best
 
 
+# ---------------- rios a leste da cidade ----------------
+# o riacho que atravessa a cidade nascia do nada; agora sai do rio grande, como um braço dele
+yy_, xx_ = np.mgrid[1225:1300, 355:425]
+box = (slice(1225, 1300), slice(355, 425))
+thin = np.argwhere((F['vNew'][box] < .3) & (xx_ > 380) & (yy_ > 1276))
+hy, hx = thin[np.argmax(thin[:, 1])]; head = np.array([355 + hx + .5, 1225 + hy + .5])
+wide = np.argwhere(F['vOld'][box] < -1.8) + [1225.5, 355.5]
+tgt = wide[np.argmin(np.hypot(*(wide[:, ::-1] - head).T))][::-1]
+mid = (head + tgt) / 2 + [2.0, .5]
+chan = np.array([head - [1.5, 0], mid, tgt])
+pts_ = np.c_[xx_.ravel() + .5, yy_.ravel() + .5]
+dch = dpoly(pts_, chan).reshape(xx_.shape)
+F['vNew'][box] = np.minimum(F['vNew'][box], dch - 1.3)
+F['wNew'][box] = np.where(dch < 4, np.maximum(F['wNew'][box], 1.4), F['wNew'][box])
+# o rio largo nascia rombudo colado na estrada; agora nasce de uma lagoa ao sul dela
+sh = np.array([381., 1258.]); dirv = np.array([9., 4.]) / np.hypot(9, 4)
+along = (xx_ + .5 - sh[0]) * dirv[0] + (yy_ + .5 - sh[1]) * dirv[1]
+near = np.hypot(xx_ + .5 - sh[0], yy_ + .5 - sh[1]) < 30
+F['vOld'][box] = np.where(near & (along < 0), np.maximum(F['vOld'][box], 6.), F['vOld'][box])
+pc = sh + [-1., 2.5]
+ang_ = np.arctan2(yy_ + .5 - pc[1], xx_ + .5 - pc[0])
+rpond = 7.2 + .8 * np.sin(3 * ang_ + 1.) + .5 * np.sin(5 * ang_ + 2.)
+F['vOld'][box] = np.minimum(F['vOld'][box], np.hypot(xx_ + .5 - pc[0], (yy_ + .5 - pc[1]) * 1.3) - rpond)
+F['riv'][box] = np.minimum(F['vOld'][box], F['vNew'][box])
+RIVFIX = (355, 1225, 425, 1300)
+print('riacho ligado de', head, 'até', tgt)
+
 # ---------------- ruas ----------------
 PZ = (300., 1252.)
 STREETS = [
     [GATES['N'], (303, 1206), (301, 1222), (300, 1238), (300, 1245)],
-    [(300, 1259), (301, 1272), (296, 1290), GATES['S']],
+    [(300, 1258), (301, 1272), (296, 1290), GATES['S']],
     [(310, 1252), (324, 1249), (340, 1249), GATES['E']],
     [(290, 1251), (280, 1247), (268, 1243)],
     [(307, 1257), (320, 1271), (332, 1287), GATES['SE']],
-    [(270, 1205), (271, 1222), (270, 1240), (266, 1258), (255, 1272), (240, 1282), (229, 1296), (225, 1312), (226, 1328)],
+    [(270.2, 1199.3), (271, 1222), (270, 1240), (266, 1258), (255, 1272), (240, 1282), (229, 1296), (225, 1312), (226, 1328),
+     (225.5, float(np.interp(225.5, bank[::-1, 0], bank[::-1, 1])) + .6)],                    # rua do cais, de muro a muro
     [(296, 1290), (276, 1292), (256, 1297), (238, 1304), (229, 1312)],
-    [(301, 1222), (318, 1218), (330, 1222)],
+    [(301, 1222), (318, 1218), (330, 1222), (334, 1229)],                                     # termina sob o paço
     [(320, 1271), (306, 1282), (296, 1290)],
     [(255, 1272), (262, 1284), (276, 1292)],
 ]
 STREETS = [np.array(s, float) for s in STREETS]
 SW = 2.0   # meia largura da rua em unidades
+
+
+def nearest_on(p, line):
+    best, q_ = 1e9, None
+    for a, b in zip(line[:-1], line[1:]):
+        d = b - a; t = np.clip(((p - a) @ d) / max(d @ d, 1e-9), 0, 1); q = a + t * d
+        if np.hypot(*(p - q)) < best: best, q_ = np.hypot(*(p - q)), q
+    return best, q_
+
+
+# toda ponta de rua que para perto de outra rua é esticada até encostar nela (senão aparece o corte)
+for k, s in enumerate(STREETS):
+    for end in (0, -1):
+        p = s[end]
+        others = [o for j, o in enumerate(STREETS) if j != k]
+        if min(nearest_on(p, o)[0] for o in others) < .3: continue
+        d, q = min((nearest_on(p, o) for o in others), key=lambda t: t[0])
+        if d < 7:
+            STREETS[k] = np.vstack([s, q]) if end == -1 else np.vstack([q, s]); s = STREETS[k]
 for s in STREETS:
     add('street', s[:, 0].mean(), s[:, 1].mean(), (s[:, 0].min() - 3, s[:, 1].min() - 3, s[:, 0].max() + 3, s[:, 1].max() + 3), pts=s.tolist(), flat=True, w=SW * 2)
 
@@ -124,7 +171,7 @@ for o in OBJ:
         road = np.vstack([road, t2])
 add('road', road[:, 0].mean(), road[:, 1].mean(), (road[:, 0].min() - 3, road[:, 1].min() - 3, road[:, 0].max() + 3, road[:, 1].max() + 3), pts=road.tolist(), flat=True)
 # estrada leste: do portão até o subúrbio
-east = np.array([GATES['E'], (366, 1251), (376, 1254), (388, 1257), (398, 1258)])
+east = np.array([GATES['E'], (367, 1249), (379, 1247), (389, 1248.2), (394.5, 1247.2)])   # termina no moinho
 add('road', east[:, 0].mean(), east[:, 1].mean(), (east[:, 0].min() - 3, east[:, 1].min() - 3, east[:, 0].max() + 3, east[:, 1].max() + 3), pts=east.tolist(), flat=True)
 ROADS = [road, east]
 
@@ -341,6 +388,8 @@ for o in OBJ:
         drop = dC[yi, xi] < 5
         if not drop and OLD[yi, xi]:
             d, j = kd.query([x, y]); drop = d < spt[j, 2] + 3.5 or h01(int(x * 4), int(y * 4), 991) < .5 or o['k'] in ('field', 'house', 'ruin')
+        if not drop and RIVFIX[0] < x < RIVFIX[2] and RIVFIX[1] < y < RIVFIX[3] and at('riv', x, y)[0] < 1.2:
+            drop = True
         if not drop:
             pts_ = np.array([[x, y]])
             if min(dpoly(pts_, r_).min() for r_ in ROADS) < 3.2: drop = True

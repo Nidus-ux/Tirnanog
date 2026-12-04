@@ -98,17 +98,22 @@ def quay(cv, pts, w, rng, rough=False):
         t += step * rng.uniform(.8, 1.2)
 
 
-def street(cv, pts, w, rng):
-    pts = np.asarray(pts, float); p = _band(pts)
+def streets(cv, items):
+    """todas as ruas de uma vez: primeiro a borda de todas, depois o miolo de todas.
+    Assim os cruzamentos se fundem, sem a borda de uma rua aparecer por cima da outra.
+    items: lista de (pontos em px, largura em px)."""
+    groups = {}
+    for pts, w in items:
+        groups.setdefault(round(w, 1), skia.Path()).addPath(_band(np.asarray(pts, float)))
 
-    def st(c, a, ww, dash=None):
+    def st(p, c, a, ww):
         pt = paint(c, a, stroke=ww); pt.setStrokeCap(skia.Paint.kRound_Cap); pt.setStrokeJoin(skia.Paint.kRound_Join)
-        if dash: pt.setPathEffect(skia.DashPathEffect.Make(dash, 0.))
         cv.drawPath(p, pt)
-    st(mix(C('#b9a47f'), INK, .25), .55, w + 3)
-    st(mix(C('#e8dcbc'), C('#d6c49c'), .4), 1, w)
-    st(mix(C('#f4ead0'), C('#e8dcbc'), .3), .6, w * .4)
-    st(mix(C('#b9a47f'), INK, .2), .35, 1.2, [3., 6.])
+    edge = mix(C('#a08a62'), INK, .35)
+    for w, p in groups.items():
+        st(p, edge, .72, w + 3.2)
+    for w, p in groups.items():
+        st(p, mix(C('#ebe0c2'), C('#dccca6'), .35), 1, w)
 
 
 def plaza(cv, x, y, rx, ry, rng):

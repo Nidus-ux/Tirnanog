@@ -188,11 +188,8 @@ def paint_chunk(ci, cj, out=None, quiet=False):
         if urb.max() > .01:
             full = sm(.6, .9, urb)
             patchy = sm(-.1, .5, nS * .7 + nXS * .3)
-            wgt = sm(.05, .3, urb) * (full * (1 - .3 * sm(.75, 1.3, nM + .25 * nS)) + (1 - full) * patchy * .75)
-            pave = mix(H('#dcd2b6'), H('#c3b598'), sm(-1, 1, nM * .6 + nS * .4)[..., None] * .7) * (1 + .05 * nXS)[..., None]
-            gr = K.nz('grain')
-            pave = pave * (1 - .04 * sm(.9, 1.7, gr))[..., None]
-            pave = mix(pave, mix(pave, H('#a89878'), .5), (line_a((np.abs(nXS) - .05) * 40, 1.2) * .18)[..., None])
+            wgt = sm(.05, .3, urb) * (full + (1 - full) * patchy * .75)
+            pave = mix(H('#ddd3b8'), H('#cbbd9e'), sm(-1, 1, nM * .6 + nS * .4)[..., None] * .35) * (1 + .025 * nXS)[..., None]
             col = mix(col, pave, wgt[..., None])
         else:
             urb = np.zeros((N, N), np.float32)
@@ -332,8 +329,18 @@ def paint_chunk(ci, cj, out=None, quiet=False):
         roads = [o for o in flat if o['k'] in grp]
         if not (roads and anyland): continue
         ls = skia.Surface(N, N); lc = ls.getCanvas(); lc.clear(skia.Color4f(0, 0, 0, 0).toColor()); lc.translate(-K.gx0, -K.gy0)
-        for o in sorted(roads, key=lambda o: (o['k'] == 'road', o['k'] == 'street')):
-            draw_road(lc, o)
+        for o in sorted(roads, key=lambda o: o['k'] == 'road'):
+            if o['k'] != 'street':
+                draw_road(lc, o)
+        st_items = []
+        for o in roads:
+            if o['k'] == 'street':
+                pts = np.array(o['pts']) * S
+                if o.get('worn'):
+                    pts = pts + R(o).normal(0, 1.2, pts.shape)
+                st_items.append((pts, o['w'] * S * (.75 if o.get('worn') else 1)))
+        if st_items:
+            citylib.streets(lc, st_items)
         la = ls.toarray(colorType=skia.kRGBA_8888_ColorType).astype(np.float32) / 255
         m = mm[..., None]
         col = col * (1 - la[..., 3:4] * m) + la[..., :3] * m
@@ -412,12 +419,6 @@ def draw_field(cv, o):
 
 def draw_road(cv, o):
     pts = np.array(o['pts']) * S
-    if o['k'] == 'street':
-        rng = R(o)
-        if o.get('worn'):
-            pts = pts + rng.normal(0, 1.2, pts.shape)
-        citylib.street(cv, pts, o['w'] * S * (.75 if o.get('worn') else 1), rng)
-        return
     p = skia.Path(); p.moveTo(*pts[0])
     for q in pts[1:]: p.lineTo(*q)
     def st(c, a, w, dash=None, ph=0.):
