@@ -2,7 +2,7 @@
 Mesmo traço da arch.py (luz do noroeste, nanquim que passa do canto, aquarela fora de registro)."""
 from core import *
 import arch
-from arch import wall_face, tower_part, fill, stroke, outline, cast, _arc, STONE
+from arch import wall_face, tower_part, fill, stroke, outline, cast, _arc, STONE, ROOF
 
 
 def wall_seg(cv, A, B, h, s, rng, broken=False):
@@ -98,22 +98,27 @@ def quay(cv, pts, w, rng, rough=False):
         t += step * rng.uniform(.8, 1.2)
 
 
+STREET_STYLE = {   # borda, opacidade da borda, miolo
+    'pedra': (mix(C('#a08a62'), INK, .35), .72, mix(C('#ebe0c2'), C('#dccca6'), .35)),
+    'terra': (mix(C('#8c6f48'), INK, .3), .55, mix(C('#d9c193'), C('#c9ad7c'), .4)),
+}
+
+
 def streets(cv, items):
     """todas as ruas de uma vez: primeiro a borda de todas, depois o miolo de todas.
     Assim os cruzamentos se fundem, sem a borda de uma rua aparecer por cima da outra.
-    items: lista de (pontos em px, largura em px)."""
+    items: lista de (pontos em px, largura em px, estilo 'pedra' ou 'terra')."""
     groups = {}
-    for pts, w in items:
-        groups.setdefault(round(w, 1), skia.Path()).addPath(_band(np.asarray(pts, float)))
+    for pts, w, style in items:
+        groups.setdefault((round(w, 1), style), skia.Path()).addPath(_band(np.asarray(pts, float)))
 
     def st(p, c, a, ww):
         pt = paint(c, a, stroke=ww); pt.setStrokeCap(skia.Paint.kRound_Cap); pt.setStrokeJoin(skia.Paint.kRound_Join)
         cv.drawPath(p, pt)
-    edge = mix(C('#a08a62'), INK, .35)
-    for w, p in groups.items():
-        st(p, edge, .72, w + 3.2)
-    for w, p in groups.items():
-        st(p, mix(C('#ebe0c2'), C('#dccca6'), .35), 1, w)
+    for (w, style), p in groups.items():
+        st(p, STREET_STYLE[style][0], STREET_STYLE[style][1], w + 3.2)
+    for (w, style), p in groups.items():
+        st(p, STREET_STYLE[style][2], 1, w)
 
 
 def plaza(cv, x, y, rx, ry, rng):
@@ -147,3 +152,57 @@ def stall(cv, x, y, s, rng, col):
     for k in range(3):
         cx = x + s * rng.uniform(-.25, .25)
         cv.drawCircle(cx, y - s * .24, s * .04, paint(rng.choice([C('#c96b3c'), C('#d9b24a'), C('#8aa05a'), C('#b5473c')])))
+
+
+def chapel(cv, x, y, s, rng):
+    """capela: nave comprida com campanário quadrado de agulha na frente, à esquerda."""
+    arch.house(cv, x + s * .14, y - s * .02, s * .62, rng, roof='ardósia', kind='long', timber=False, smoky=False, stone_base=True, chimney_=False)
+    lw = max(1.1, s * .02)
+    w, h = s * .17, s * .62
+    tx = x - s * .16
+    A, B = np.array([tx - w / 2, y + s * .02]), np.array([tx + w / 2, y + s * .02])
+    dv = np.array([w * .5, -w * .28])
+    cast(cv, [A, B, B + dv], np.array([s * .45, s * .06]), a=.3)
+    wall_face(cv, B, B + dv, h, rng, s * .5, lw, shaded=True, merlons=False)
+    wall_face(cv, A, B, h, rng, s * .5, lw, merlons=False)
+    # janela do sino e porta
+    bx, by = tx, y + s * .02 - h * .8
+    bel = np.vstack([[(bx - w * .2, by + w * .32)], _arc(bx, by, w * .2, w * .2, 7, np.pi, 2 * np.pi), [(bx + w * .2, by + w * .32)]])
+    fill(cv, bel, mix(INK, P['shd'], .3), rng, s, shift=False); ink(cv, bel, lw * .8, rng, taper=(0, 0), shade_side=False, smooth=False)
+    cv.drawCircle(bx, by + w * .12, w * .07, paint(C('#d9b24a')))
+    dr = np.vstack([[(tx - w * .16, y + s * .02)], _arc(tx, y + s * .02 - w * .42, w * .16, w * .16, 7, np.pi, 2 * np.pi), [(tx + w * .16, y + s * .02)]])
+    fill(cv, dr, mix(P['wood'], INK, .35), rng, s, shift=False); ink(cv, dr, lw * .7, rng, taper=(0, 0), shade_side=False, smooth=False)
+    # agulha
+    At, Bt = A + [0, -h], B + [0, -h]; apex = (At + Bt + dv) / 2 + [0, -h * .75]
+    rc = ROOF['ardósia']
+    fill(cv, [Bt, Bt + dv, apex], mix(rc, SHD, .3), rng, s)
+    fill(cv, [At - [w * .06, 0], Bt + [w * .06, 0], apex], mix(rc, P['warm'], .15), rng, s, light=.3)
+    outline(cv, [At - [w * .06, 0], Bt + [w * .06, 0], Bt + dv, apex], lw, rng)
+    stroke(cv, Bt + [w * .06, 0], apex, lw, rng, over=0)
+    stroke(cv, apex, apex + [0, -s * .09], lw * 1.1, rng, over=0)
+    stroke(cv, apex + [-s * .03, -s * .06], apex + [s * .03, -s * .06], lw, rng, over=0)
+
+
+def watermill(cv, x, y, s, rng):
+    """moinho d'água: casa de empena com a roda de pás na parede lateral, mergulhada no rio."""
+    hs = s * .62
+    arch.house(cv, x, y, hs, rng, roof='palha', kind='gable', timber=True, smoky=False, stone_base=True)
+    lw = max(1.1, s * .02)
+    cx, cy = x + hs * .64, y - hs * .12
+    rx, ry = hs * .13, hs * .36
+    # espuma onde a roda bate na água
+    for k in range(5):
+        cv.drawOval(skia.Rect(cx - rx * 2.2 + k * rx * .6, cy + ry * .55 + k % 2 * 2, cx - rx * 1.2 + k * rx * .7, cy + ry * .9 + k % 2 * 2), paint(P['foam'], .55))
+    rim = skia.Path(); rim.addOval(skia.Rect(cx - rx, cy - ry, cx + rx, cy + ry))
+    cv.drawPath(rim, paint(mix(P['wood'], SHD, .25)))
+    inner = skia.Path(); inner.addOval(skia.Rect(cx - rx * .62, cy - ry * .62, cx + rx * .62, cy + ry * .62))
+    cv.drawPath(inner, paint(mix(SHD, INK, .2), .55))
+    for k in range(12):
+        a = k * np.pi / 6 + .2
+        p0 = np.array([cx + np.cos(a) * rx * .15, cy + np.sin(a) * ry * .15]); p1 = np.array([cx + np.cos(a) * rx, cy + np.sin(a) * ry])
+        stroke(cv, p0, p1, lw * .7, rng, over=0, color=mix(P['wood'], INK, .4))
+        q = np.array([cx + np.cos(a) * rx * 1.18, cy + np.sin(a) * ry * 1.18])
+        stroke(cv, p1, q, lw * 1.6, rng, over=0, color=mix(P['wood'], INK, .2))
+    cv.drawPath(rim, paint(INK, .9, stroke=lw * 1.1))
+    cv.drawPath(inner, paint(INK, .6, stroke=lw * .7))
+    cv.drawCircle(cx, cy, max(1.5, rx * .14), paint(INK))

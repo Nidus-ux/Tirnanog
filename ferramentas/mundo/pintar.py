@@ -338,7 +338,7 @@ def paint_chunk(ci, cj, out=None, quiet=False):
                 pts = np.array(o['pts']) * S
                 if o.get('worn'):
                     pts = pts + R(o).normal(0, 1.2, pts.shape)
-                st_items.append((pts, o['w'] * S * (.75 if o.get('worn') else 1)))
+                st_items.append((pts, o['w'] * S * (.75 if o.get('worn') else 1), o.get('style', 'pedra')))
         if st_items:
             citylib.streets(lc, st_items)
         la = ls.toarray(colorType=skia.kRGBA_8888_ColorType).astype(np.float32) / 255
@@ -517,6 +517,10 @@ def draw_obj(cv, o):
         citylib.plaza(cv, x, y, o['rx'] * S, o['ry'] * S, rng)
     elif k == 'stall':
         citylib.stall(cv, x, y, o['s'] * S, rng, C(o['col']))
+    elif k == 'chapel':
+        citylib.chapel(cv, x, y, o['s'] * S, rng)
+    elif k == 'watermill':
+        citylib.watermill(cv, x, y, o['s'] * S, rng)
     elif k == 'lighthouse':
         arch.lighthouse(cv, x, y, o['s'] * S, rng)
 

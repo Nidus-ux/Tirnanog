@@ -42,7 +42,7 @@ Precisa de Python 3.11 ou mais novo:
 pip install -r ferramentas/requirements.txt
 cd ferramentas/mundo
 python3 preparar.py        # campos, ruído e objetos do mundo (uns 20 s)
-python3 cidade.py          # Velha Pulchritus; imprime os blocos que mudaram
+python3 cidades.py         # Velha Pulchritus e Kálamos; imprime os blocos que mudaram
 python3 efeitos.py         # nuvens, anéis de onda, luzes, névoa, fumaça
 W_N=2 W_K=0 python3 pintar_tudo.py & W_N=2 W_K=1 python3 pintar_tudo.py; wait   # 256 blocos, ~30 min
 python3 ladrilhos.py       # monta t/ a partir dos blocos

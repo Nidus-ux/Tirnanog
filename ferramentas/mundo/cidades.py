@@ -1,8 +1,10 @@
-"""Velha Pulchritus: cidade portuária murada, com a cidade velha em ruínas do outro lado do rio.
+"""Cidades desenhadas uma a uma, por cima do mundo gerado:
+- Velha Pulchritus: cidade portuária murada, com a cidade velha em ruínas do outro lado do rio;
+- Kálamos: vila de rio a sudoeste de Grande Arkadia.
 
 Lê o que preparar.py gerou (fields_base.npz, objects_base.pkl), tira a vegetação e os objetos que
-ficavam no lugar da cidade, acrescenta muralhas, ruas, casas, porto e ruínas, e grava fields.npz e
-objects.pkl, que é o que pintar.py usa. Também ajusta a cidade e os navios ancorados em data.json.
+ficavam no lugar das cidades, acrescenta muralhas, ruas, casas, pontes etc., e grava fields.npz e
+objects.pkl, que é o que pintar.py usa. Também ajusta os rótulos e os navios ancorados em data.json.
 No fim, lista os blocos que precisam ser repintados."""
 import sys, json, math, pickle, zlib
 from pathlib import Path
@@ -364,6 +366,172 @@ for k in range(90):
     SPOTS.append((x, y, 2.5))
 print('ruínas', nr)
 
+# =====================================================================================
+# Kálamos: vila de rio a sudoeste de Grande Arkadia (o nome vem do junco das margens).
+# Sem muralha: praça de feira, capela, solar fortificado, moinho d'água, duas pontes,
+# ruas de terra e lavouras em volta. Usa um gerador próprio para não mexer em Pulchritus.
+# =====================================================================================
+rk = np.random.default_rng(91)
+NEW_K0 = len(NEW)
+KP = np.array([893., 1690.])                      # praça
+SWK = 1.5                                         # meia largura das ruas de terra
+
+
+def crossing(a, b, n=80):
+    """ponto de menor 'riv' no segmento a-b (onde a rua cruza o rio) e o ângulo da ponte."""
+    t = np.linspace(0, 1, n)[:, None]; p = np.asarray(a, float) + t * (np.asarray(b, float) - a)
+    r = at('riv', p[:, 0], p[:, 1]); i = int(np.argmin(r)); c = p[i]
+    gx = at('riv', c[0] + 1, c[1])[0] - at('riv', c[0] - 1, c[1])[0]
+    gy = at('riv', c[0], c[1] + 1)[0] - at('riv', c[0], c[1] - 1)[0]
+    ang = math.atan2(gy, gx)
+    w = float(at('wNew', *c)[0]) if at('vNew', *c)[0] < 1 else 2.8
+    Lb = 2 * (max(w, 1.8) + .6) + 3.4
+    u = np.array([math.cos(ang), math.sin(ang)])
+    return c, ang, c - u * Lb / 2, c + u * Lb / 2
+
+
+bS, angS, bS1, bS2 = crossing((902, 1712), (905, 1752))
+if bS1[1] > bS2[1]: bS1, bS2 = bS2, bS1           # bS1 na margem norte (lado da vila)
+bridge_at(*bS, angS)
+bE, angE, bE1, bE2 = crossing((910, 1676), (940, 1642))
+if bE1[0] > bE2[0]: bE1, bE2 = bE2, bE1           # bE1 no lado da vila
+bridge_at(*bE, angE)
+
+KSTREETS = [
+    [bS1, (899, 1712), (895, 1700), KP + (0, 3.5)],
+    [KP - (0, 3.5), (889, 1673), (884, 1657)],
+    [KP + (5, -1.5), (906, 1682), bE1],
+    [KP - (5.5, -1), (873, 1695), (856, 1700), (838, 1705)],
+    [bS2, (897, 1752), (889, 1764), (880, 1772)],
+]
+KSTREETS = [np.array(s, float) for s in KSTREETS]
+for s in KSTREETS:
+    add('street', s[:, 0].mean(), s[:, 1].mean(), (s[:, 0].min() - 3, s[:, 1].min() - 3, s[:, 0].max() + 3, s[:, 1].max() + 3),
+        pts=s.tolist(), flat=True, w=SWK * 2, style='terra')
+# estrada real até Grande Arkadia, atravessando a mata
+kroad = np.array([bE2, (945, 1644), (960, 1629), (974, 1613), (989, 1600), (1002, 1590), (1011, 1583.5), (1017, 1580.3)])   # emenda na estrada do castelo
+add('road', kroad[:, 0].mean(), kroad[:, 1].mean(), (kroad[:, 0].min() - 3, kroad[:, 1].min() - 3, kroad[:, 0].max() + 3, kroad[:, 1].max() + 3),
+    pts=kroad.tolist(), flat=True)
+KROADS = KSTREETS + [kroad]
+
+# praça com poço e barracas
+add('plaza', KP[0], KP[1], (KP[0] - 9, KP[1] - 7, KP[0] + 9, KP[1] + 7), rx=6.5, ry=4.3, flat=True)
+add('well', KP[0], KP[1] + .8, (KP[0] - 5, KP[1] - 6, KP[0] + 5, KP[1] + 3), s=5.5)
+for k, (dx, dy) in enumerate([(-4, -1.5), (4, -1.8), (-2.5, 2.6), (3, 2.4)]):
+    add('stall', KP[0] + dx, KP[1] + dy, (KP[0] + dx - 4, KP[1] + dy - 5, KP[0] + dx + 4, KP[1] + dy + 2), s=3.6,
+        col=['#5f9c8c', '#d9b24a', '#a3473b', '#58698c'][k])
+KRES = [(KP[0], KP[1], 8.5, 7, 6)]
+# capela a leste da praça
+add('chapel', 908, 1701, (908 - 9, 1701 - 22, 908 + 12, 1701 + 3), s=15)
+KRES.append((909, 1701, 8, 14, 3))
+# solar fortificado: torre e casa grande dentro de um pátio murado
+yard = np.array([(861, 1667), (882, 1666), (884, 1683), (860, 1684), (861, 1667)])
+for a, b in zip(yard[:-1], yard[1:]):
+    n = max(1, int(np.hypot(*(b - a)) / 5))
+    for kk in range(n):
+        p, q = a + (b - a) * kk / n, a + (b - a) * (kk + 1) / n
+        if b[1] > 1680 and a[1] > 1680 and kk == n // 2: continue        # portão do pátio, virado para a rua
+        y_ = max(p[1], q[1])
+        add('wall', (p[0] + q[0]) / 2, y_, (min(p[0], q[0]) - 2, min(p[1], q[1]) - 4, max(p[0], q[0]) + 2, y_ + 1),
+            A=p.tolist(), B=q.tolist(), h=1.7, broken=False)
+add('tower', 868, 1677, (868 - 6, 1677 - 22, 868 + 7, 1677 + 3), s=14, roof='telha', crenel=True)
+add('house', 876, 1679, (876 - 4, 1679 - 9, 876 + 7, 1679 + 1.5), s=6.2, roof='telha', kind='sobrado', timber=False, city=True)
+KRES.append((872, 1676, 14, 12, 9))
+# moinho d'água na margem norte, com a roda dentro do rio
+best = None
+for yy in np.arange(1700, 1750, .5):
+    for xx in np.arange(860, 925, .5):
+        hs = 10 * .62
+        if at('riv', xx + hs * .64, yy + .5)[0] > -.7: continue
+        foot = np.array([(xx - hs * .35, yy), (xx + hs * .2, yy), (xx - hs * .35, yy - hs * .3), (xx + hs * .2, yy - hs * .3)])
+        if (at('riv', foot[:, 0], foot[:, 1]) < .9).any(): continue
+        if min(dpoly(foot, s_).min() for s_ in KSTREETS) < SWK + 1.2 or np.hypot(xx - bS[0], yy - bS[1]) < 10: continue
+        d_ = np.hypot(xx - 893, yy - 1728)
+        if best is None or d_ < best[0]: best = (d_, xx, yy)
+_, mx, my = best
+add('watermill', mx, my, (mx - 5, my - 10, mx + 7, my + 4), s=10)
+KRES.append((mx + 1, my, 6, 8, 2))
+SPOTS.append((mx + 1, my - 2, 5))
+
+KSP = []
+
+
+def kfree(x, y, r):
+    return all((x - a) ** 2 + ((y - b) * 1.25) ** 2 > (r + c) ** 2 for a, b, c in KSP)
+
+
+def kres(x, y, s):
+    return any(cx - rx - s * .7 < x < cx + rx + s * .3 and cy - up < y < cy + dn + s * .2 for (cx, cy, rx, up, dn) in KRES)
+
+
+def k_ok(x, y, s):
+    foot = np.array([(x - s * .35, y), (x + s * .75, y), (x + s * .75, y - s * .35), (x - s * .35, y - s * .35)])
+    if (at('riv', foot[:, 0], foot[:, 1]) < 2.2).any() or (at('coast', foot[:, 0], foot[:, 1]) < 3).any(): return False
+    if min(dpoly(foot, s_).min() for s_ in KROADS) < SWK + 1.0: return False
+    if kres(x, y, s): return False
+    return True
+
+
+nk = 0
+for k in range(5000):
+    r_ = abs(rk.normal(0, 13)); a_ = rk.uniform(0, 2 * np.pi)
+    xx, yy = KP[0] + math.cos(a_) * r_ * 1.25, KP[1] + math.sin(a_) * r_ * .95
+    s = rk.uniform(4.3, 5.6)
+    if not kfree(xx, yy, s * .45) or not k_ok(xx, yy, s): continue
+    kind = str(rk.choice(['sobrado', 'gable', 'long']) if r_ < 9 else rk.choice(['gable', 'gable', 'long']))
+    roof = str(rk.choice(['palha', 'palha', 'telha', 'telha', 'ardósia']))
+    KSP.append((xx, yy, s * .45)); nk += 1
+    add('house', xx, yy, (xx - s * .6, yy - s * 1.6, xx + s * 1.1, yy + s * .2), s=s * (1.1 if kind == 'sobrado' else 1), roof=roof, kind=kind,
+        timber=bool(rk.random() < .4), city=r_ < 12)
+    if nk >= 72: break
+
+# lavouras em volta, só em campo aberto
+ang0 = .18
+U, V = np.array([math.cos(ang0), math.sin(ang0)]), np.array([-math.sin(ang0), math.cos(ang0)])
+KINDS = ['trigo', 'verde', 'arado', 'pasto', 'trigo', 'lavanda', 'pomar', 'verde']
+nf = 0
+KFIELDS = []
+for (cx, cy, nu, nv) in [(893, 1650, 5, 2), (845, 1690, 3, 3), (865, 1764, 5, 2)]:
+    for iu in range(nu):
+        for iv in range(nv):
+            w_, h_ = rk.uniform(8, 10.5), rk.uniform(6.5, 8.5)
+            o_ = np.array([cx, cy]) + U * (iu - nu / 2) * 10.6 + V * (iv - nv / 2) * 8.6 + rk.normal(0, .5, 2)
+            q = [o_, o_ + U * w_, o_ + U * w_ + V * h_, o_ + V * h_]
+            q = np.array(q); c_ = q.mean(0)
+            pts_q = np.vstack([q, c_])
+            if (F['dec'][pts_q[:, 1].astype(int), pts_q[:, 0].astype(int)] > -.5).any(): continue
+            if (at('riv', pts_q[:, 0], pts_q[:, 1]) < 2).any(): continue
+            if min(dpoly(pts_q, s_).min() for s_ in KROADS) < SWK + 1: continue
+            if any(np.hypot(c_[0] - a, c_[1] - b) < c + 6 for a, b, c in KSP): continue
+            add('field', c_[0], c_[1], (q[:, 0].min() - 1, q[:, 1].min() - 1, q[:, 0].max() + 1, q[:, 1].max() + 1), pts=[tuple(p) for p in q],
+                kind=str(rk.choice(KINDS)), ang=ang0, hedge=[bool(rk.random() < .35) for _ in range(4)], flat=True)
+            KFIELDS.append(q); KSP.append((c_[0], c_[1], 5.5)); nf += 1
+add('windmill', 852, 1712, (852 - 6, 1712 - 22, 852 + 14, 1712 + 3), s=13)
+KSP.append((853, 1712, 6))
+# sítios espalhados ao longo das estradas de saída
+for k in range(400):
+    s_ = KROADS[int(rk.integers(0, len(KROADS)))]
+    i = int(rk.integers(0, len(s_))); xx, yy = s_[i] + rk.normal(0, 4, 2)
+    if np.hypot(*(np.array([xx, yy]) - KP)) < 24: continue
+    s = rk.uniform(4.2, 5.2)
+    if not kfree(xx, yy, s * .6) or not k_ok(xx, yy, s) or at('dec', xx, yy)[0] > -2: continue
+    KSP.append((xx, yy, s * .6)); nk += 1
+    add('house', xx, yy, (xx - s * .6, yy - s * 1.4, xx + s * 1.1, yy + s * .2), s=s, roof=str(rk.choice(['palha', 'telha'])), kind='gable', timber=bool(rk.random() < .4))
+    if nk >= 86: break
+print('Kálamos: casas', nk)
+print('Kálamos: lavouras', nf)
+
+# máscara de limpeza: miolo da vila, estradas, lavouras e tudo o que foi posto
+NEWK = NEW[NEW_K0:]
+KCLEAR = np.zeros((WW, WW), bool)
+yyk, xxk = np.mgrid[1600:1800, 820:1020]
+KCLEAR[1600:1800, 820:1020] = ((xxk - KP[0]) / 30) ** 2 + ((yyk - KP[1]) / 24) ** 2 < 1
+for q in KFIELDS:
+    KCLEAR[1600:1800, 820:1020] |= MPath(q).contains_points(np.c_[xxk.ravel() + .5, yyk.ravel() + .5]).reshape(xxk.shape)
+dK = ndi.distance_transform_edt(~KCLEAR).astype(np.float32)
+for a, b, c in KSP: SPOTS.append((a, b, c))
+ROADS = ROADS + KROADS
+
 # ---------------- campos globais ----------------
 # urb: 1 na cidade (chão calçado), .5 na cidade velha (calçamento quebrado)
 urb = np.zeros((WW, WW), np.float32)
@@ -373,6 +541,7 @@ urb = ndi.gaussian_filter(urb, .9)
 urb[~(F['coast'] > 0)] = 0
 F['urb'] = urb.astype(np.float32)
 clear = np.maximum(np.clip(1 - (dC - 2) / 6, 0, 1), np.clip(1 - dO / 3, 0, 1) * .45)
+clear = np.maximum(clear, np.clip(1 - (dK - 1) / 5, 0, 1))
 F['dec'] = (F['dec'] - clear * 40).astype(np.float32)
 F['pine'] = (F['pine'] - clear * 40).astype(np.float32)
 F['farm'] = (F['farm'] * (1 - np.clip(1 - dC / 4, 0, 1))).astype(np.float32)
@@ -385,7 +554,7 @@ keep = []; removed = []
 for o in OBJ:
     if o['k'] in NAT:
         x, y = o['x'], o['y']; xi, yi = int(np.clip(x, 0, WW - 1)), int(np.clip(y, 0, WW - 1))
-        drop = dC[yi, xi] < 5
+        drop = dC[yi, xi] < 5 or dK[yi, xi] < 1.5
         if not drop and OLD[yi, xi]:
             d, j = kd.query([x, y]); drop = d < spt[j, 2] + 3.5 or h01(int(x * 4), int(y * 4), 991) < .5 or o['k'] in ('field', 'house', 'ruin')
         if not drop and RIVFIX[0] < x < RIVFIX[2] and RIVFIX[1] < y < RIVFIX[3] and at('riv', x, y)[0] < 1.2:
@@ -393,7 +562,7 @@ for o in OBJ:
         if not drop:
             pts_ = np.array([[x, y]])
             if min(dpoly(pts_, r_).min() for r_ in ROADS) < 3.2: drop = True
-            elif dC[yi, xi] < 40:
+            elif dC[yi, xi] < 40 or dK[yi, xi] < 40:
                 d, j = kd.query([x, y]); drop = d < spt[j, 2] + 2.5
         if drop:
             removed.append(o); continue
@@ -410,6 +579,11 @@ d = json.load(open(dj))
 for p in d['places']:
     if p['n'] == 'Velha Pulchritus':
         p.update(t='porto', x=298.0, y=1286.0)
+if not any(p['n'] == 'Kálamos' for p in d['places']):
+    d['places'].append({'n': 'Kálamos', 't': 'cidade', 'x': 0, 'y': 0})
+for p in d['places']:
+    if p['n'] == 'Kálamos':
+        p.update(t='cidade', x=float(KP[0]), y=float(KP[1] + 20))
 d['harbor'] = [[243, 1213, 3.1], [239, 1236, 0.2], [219, 1270, 2.9], [205, 1302, 3.3], [203, 1326, 0.1], [251, 1190, 3.0]]
 json.dump(d, open(dj, 'w'), ensure_ascii=False, separators=(',', ':'))
 
@@ -419,3 +593,8 @@ ys, xs = np.nonzero(urb > 1e-4)
 boxes.append((xs.min() - 1, ys.min() - 1, xs.max() + 2, ys.max() + 2))
 blocos = sorted({(i, j) for (x0, y0, x1, y1) in boxes for i in range(int(x0 // 128), int(x1 // 128) + 1) for j in range(int(y0 // 128), int(y1 // 128) + 1)})
 print('repintar:', ' '.join(f'{i} {j}' for i, j in blocos))
+kb = [o['bb'] for o in NEWK] + [o['bb'] for o in removed if dK[int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] < 45]
+ys, xs = np.nonzero(dK < 6)
+kb.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+kbl = sorted({(i, j) for (x0, y0, x1, y1) in kb for i in range(int(x0 // 128), int(x1 // 128) + 1) for j in range(int(y0 // 128), int(y1 // 128) + 1)})
+print('repintar Kálamos:', ' '.join(f'{i} {j}' for i, j in kbl))
