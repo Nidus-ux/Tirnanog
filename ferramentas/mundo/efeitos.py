@@ -82,9 +82,9 @@ def h01(i, k):
 O = pickle.load(open(SAIDA / 'objects.pkl', 'rb'))
 # nas casas da cidade grande só parte das janelas acende, senão vira um borrão de luz
 lights = [[round(o['x'], 1), round(o['y'] - o['s'] * .35, 1), 1] for i, o in enumerate(O)
-          if o['k'] == 'house' and (not o.get('city') or h01(i, 1) < .45)]
+          if o['k'] == 'house' and not o.get('nolight') and (not o.get('city') or h01(i, 1) < .45)]
 lights += [[round(o['x'], 1), round(o['y'] - o['s'] * (1.1 if o['k'] == 'lighthouse' else .5), 1), 3] for o in O if o['k'] in ('castle', 'lighthouse')]
-lights += [[round(o['x'], 1), round(o['y'] - o['s'] * .7, 1), 2] for o in O if o['k'] in ('tower', 'temple', 'windmill', 'mine')]
+lights += [[round(o['x'], 1), round(o['y'] - o['s'] * .7, 1), 2] for o in O if o['k'] in ('tower', 'temple', 'windmill', 'mine') and not o.get('nolight')]
 big = [o for o in O if o['k'] == 'mtn' and o['big'] and o['H'] > 30]
 fog = [[round(o['x'], 1), round(o['y'] - o['H'] * .35, 1), round(o['W'] * .9, 1)] for o in r.choice(big, min(70, len(big)), replace=False)]
 d = json.load(open(SITE / 'data.json'))
