@@ -2,7 +2,7 @@
 Mesmo traço da arch.py (luz do noroeste, nanquim que passa do canto, aquarela fora de registro)."""
 from core import *
 import arch
-from arch import wall_face, tower_part, fill, stroke, outline, cast, _arc, STONE, ROOF
+from arch import wall_face, tower_part, fill, stroke, outline, cast, _arc, STONE, ROOF, PLASTER
 
 
 def wall_seg(cv, A, B, h, s, rng, broken=False):
@@ -206,3 +206,108 @@ def watermill(cv, x, y, s, rng):
     cv.drawPath(rim, paint(INK, .9, stroke=lw * 1.1))
     cv.drawPath(inner, paint(INK, .6, stroke=lw * .7))
     cv.drawCircle(cx, cy, max(1.5, rx * .14), paint(INK))
+
+
+def foundation(cv, x, y, w, d, rng, s):
+    """alicerce de casa desaparecida: contorno baixo de pedra, com falhas, visto de cima em 3/4."""
+    lw = max(1., s * .02)
+    dv = np.array([d * .55, -d * .45])
+    q = np.array([(x - w / 2, y), (x + w / 2, y), (x + w / 2, y) + dv, (x - w / 2, y) + dv])
+    fp = path_from(q, True)
+    cv.drawPath(fp, paint(mix(P['dry'], SHD, .25), .35))
+    hh = max(2., s * .05)
+    for a, b in zip(q, np.roll(q, -1, axis=0)):
+        n = max(2, int(np.hypot(*(b - a)) / (s * .08)))
+        for k in range(n):
+            if rng.random() < .22: continue
+            p0 = a + (b - a) * k / n; p1 = a + (b - a) * (k + .9) / n
+            h_ = hh * rng.uniform(.5, 1.3)
+            blk = [p0, p1, p1 + [0, -h_], p0 + [0, -h_]]
+            fill(cv, blk, mix(STONE, P['warm'], .1) * rng.uniform(.9, 1.05), rng, s, shift=False)
+            outline(cv, blk, lw * .7, rng, over=0)
+
+
+def colonnade(cv, x, y, s, rng, n=6):
+    """colunata quebrada: base de degraus, colunas de alturas diferentes, um pedaço de arquitrave e tambores caídos."""
+    lw = max(1.1, s * .02)
+    W = s * .9; base = [(x - W / 2, y), (x + W / 2, y), (x + W / 2 + s * .08, y - s * .05), (x - W / 2 + s * .08, y - s * .05)]
+    cast(cv, [(x - W / 2, y), (x + W / 2, y)], np.array([s * .35, s * .05]), a=.25)
+    fill(cv, [(x - W / 2, y), (x + W / 2, y), (x + W / 2, y - s * .05), (x - W / 2, y - s * .05)], mix(STONE, P['warm'], .15), rng, s)
+    fill(cv, base[3:] + base[2:3] + [(x + W / 2 + s * .08, y - s * .09), (x - W / 2 + s * .08, y - s * .09)], mix(STONE, P['warm'], .3), rng, s, light=.3)
+    outline(cv, [(x - W / 2, y), (x + W / 2, y), (x + W / 2 + s * .08, y - s * .09), (x - W / 2 + s * .08, y - s * .09)], lw, rng)
+    cw = s * .07
+    hs = []
+    for i in range(n):
+        cx = x - W / 2 + s * .1 + i * (W - s * .12) / (n - 1)
+        full = s * .62
+        h = full if rng.random() < .45 else full * rng.uniform(.15, .75)
+        hs.append((cx, h))
+        col_ = [(cx - cw / 2, y - s * .07), (cx + cw / 2, y - s * .07), (cx + cw / 2, y - s * .07 - h), (cx - cw / 2, y - s * .07 - h)]
+        fill(cv, col_, mix(PLASTER, STONE, .35), rng, s, shift=False)
+        cv.save(); cv.clipPath(path_from(np.array(col_), True), doAntiAlias=True)
+        for t in (-.25, .05, .3):
+            stroke(cv, (cx + cw * t, y - s * .07), (cx + cw * t, y - s * .07 - h), lw * .4, rng, over=0, color=mix(STONE, INK, .4), alpha=.55)
+        cv.drawRect(skia.Rect(cx + cw * .15, y - s * .07 - h, cx + cw / 2, y - s * .07), paint(SHD, .25))
+        cv.restore()
+        top = [(cx - cw / 2, y - s * .07 - h), (cx - cw * .1, y - s * .07 - h - cw * rng.uniform(.1, .5)), (cx + cw / 2, y - s * .07 - h)]
+        outline(cv, col_[:2] + [top[2], top[1], top[0]], lw * .8, rng)
+        if h == full:
+            cap = [(cx - cw * .8, y - s * .07 - h), (cx + cw * .8, y - s * .07 - h), (cx + cw * .8, y - s * .07 - h - cw * .5), (cx - cw * .8, y - s * .07 - h - cw * .5)]
+            fill(cv, cap, mix(PLASTER, STONE, .25), rng, s, shift=False); outline(cv, cap, lw * .8, rng, over=0)
+    full_ = [c for c, h in hs if h == s * .62]
+    if len(full_) >= 2 and full_[1] - full_[0] < W * .45:
+        a, b = full_[0], full_[1]; yt = y - s * .07 - s * .62 - cw * .5
+        arc_ = [(a - cw, yt), (b + cw, yt), (b + cw, yt - s * .08), (a - cw, yt - s * .08)]
+        fill(cv, arc_, mix(PLASTER, STONE, .3), rng, s); outline(cv, arc_, lw, rng)
+    for k in range(3):                              # tambores caídos
+        px = x + rng.uniform(-W * .6, W * .6); py = y + s * rng.uniform(.04, .16); r = cw * .55
+        drum = [(px - r * 1.6, py - r), (px + r * 1.6, py - r), (px + r * 1.6, py + r * .2), (px - r * 1.6, py + r * .2)]
+        fill(cv, drum, mix(PLASTER, STONE, .4), rng, s, shift=False); outline(cv, drum, lw * .7, rng, over=0)
+        cv.drawOval(skia.Rect(px + r * 1.2, py - r, px + r * 2, py + r * .2), paint(mix(STONE, SHD, .3)))
+        cv.drawOval(skia.Rect(px + r * 1.2, py - r, px + r * 2, py + r * .2), paint(INK, .8, stroke=lw * .6))
+
+
+def crater(cv, x, y, r, rng):
+    """cratera do cataclismo: borda de terra revirada, fundo cinza-arroxeado, rachaduras em raio e estilhaços de cristal."""
+    lw = max(1.2, r * .025)
+    ry = r * .62
+    ang = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    wob = 1 + .07 * np.sin(3 * ang + rng.uniform(0, 6)) + .05 * np.sin(5 * ang + rng.uniform(0, 6)) + rng.normal(0, .02, len(ang))
+    rim = np.c_[x + np.cos(ang) * r * wob, y + np.sin(ang) * ry * wob]
+    rimO = np.c_[x + np.cos(ang) * r * wob * 1.18, y + np.sin(ang) * ry * wob * 1.2]
+    for k in range(16):                             # rachaduras saindo da borda
+        a = rng.uniform(0, 2 * np.pi); L = r * rng.uniform(.4, 1.1)
+        p = [(x + np.cos(a) * r * 1.1, y + np.sin(a) * ry * 1.1)]
+        for j in range(4):
+            a += rng.normal(0, .3); q = p[-1]
+            p.append((q[0] + np.cos(a) * L / 4, q[1] + np.sin(a) * L / 4 * .62))
+        ink(cv, p, lw * rng.uniform(1., 1.8), rng, taper=(.05, .95), shade_side=False, color=mix(INK, C('#4a3f55'), .3), alpha=.75)
+    op = path_from(rimO, True); ip = path_from(rim, True)
+    cv.drawPath(op, paint(mix(C('#bdb29c'), C('#d9cfb8'), .4), .95))      # anel de terra revirada
+    cv.save(); cv.clipPath(op, doAntiAlias=True)
+    for k in range(int(r / 2)):
+        a = rng.uniform(0, 2 * np.pi); rr = rng.uniform(1.02, 1.16)
+        px, py = x + np.cos(a) * r * rr, y + np.sin(a) * ry * rr
+        cv.drawCircle(px, py, rng.uniform(.8, 2.) * lw, paint(mix(C('#8d8270'), INK, .2), .6))
+    cv.restore()
+    cv.drawPath(ip, paint(C('#8f889a')))
+    cv.save(); cv.clipPath(ip, doAntiAlias=True)
+    # parede de dentro: o lado de cima (noroeste) fica na sombra, o de baixo recebe luz
+    cv.drawOval(skia.Rect(x - r * 1.05, y - ry * 1.3, x + r * .85, y + ry * .2), paint(C('#5b5266'), .7, blur=r * .18))
+    cv.drawOval(skia.Rect(x - r * .5, y + ry * .25, x + r * 1.1, y + ry * 1.25), paint(C('#c2bace'), .55, blur=r * .15))
+    cv.drawOval(skia.Rect(x - r * .45, y - ry * .3, x + r * .5, y + ry * .45), paint(C('#6f6782'), .5, blur=r * .1))
+    for t in (.78, .55):                            # degraus de terra na parede
+        cv.drawPath(path_from(np.c_[x + np.cos(ang) * r * wob * t, y + np.sin(ang) * ry * wob * t + ry * (1 - t) * .25], True), paint(mix(C('#3b3445'), INK, .2), .35, stroke=lw * .8))
+    cv.restore()
+    ink(cv, rim, lw * 1.7, rng, closed=True, var=.35, shade_side=False)
+    cv.drawPath(op, paint(INK, .35, stroke=lw * .8))
+    # estilhaços de cristal estelar no fundo
+    for k in range(8):
+        a = rng.uniform(0, 2 * np.pi); rr = rng.uniform(0, .45)
+        px, py = x + np.cos(a) * r * rr, y + np.sin(a) * ry * rr + ry * .1
+        hgt = r * rng.uniform(.1, .24); w_ = hgt * .3; tilt = rng.normal(0, .35)
+        sh = np.array([(px - w_, py), (px + w_, py), (px + w_ * .3 + tilt * hgt, py - hgt)])
+        col = C('#bfe3f0') if k % 2 else C('#d6c8f2')
+        cv.drawPath(path_from(sh, True), paint(C('#e8f6ff'), .35, blur=hgt * .6))
+        fill(cv, sh, col, rng, r, shift=False, light=.35)
+        outline(cv, sh, lw * .6, rng, over=0)

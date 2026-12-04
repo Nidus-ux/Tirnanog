@@ -325,7 +325,8 @@ def paint_chunk(ci, cj, out=None, quiet=False):
         col = mix(col, mix(col, H('#4b5370'), .5), (cl * .6)[..., None])
     # estradas e trilhas vetoriais numa camada à parte, apagadas onde há água
     m0 = sm(.15, .6, riv) * np.clip(coast * S, 0, 1)
-    for grp, mm in ((('trail',), m0 * (1 - sm(.3, .7, urb))), (('road', 'street'), m0)):
+    hide = K.f('oculta') if anyland else 0.
+    for grp, mm in ((('trail',), m0 * (1 - sm(.3, .7, urb)) * (1 - hide)), (('road',), m0 * (1 - hide)), (('street',), m0)):
         roads = [o for o in flat if o['k'] in grp]
         if not (roads and anyland): continue
         ls = skia.Surface(N, N); lc = ls.getCanvas(); lc.clear(skia.Color4f(0, 0, 0, 0).toColor()); lc.translate(-K.gx0, -K.gy0)
@@ -377,6 +378,11 @@ def paint_chunk(ci, cj, out=None, quiet=False):
     if anyland:
         hz = ndi.gaussian_filter(rot, 18)
         col = col * (1 + (np.array([1.06, .88, .86], np.float32) - 1) * sm(.04, .5, hz)[..., None])
+        mo = K.f('morte')
+        if mo.max() > .01:   # mana de morte: tira o verde e puxa para um cinza levemente lilás
+            lum = (col @ np.array([.3, .55, .15], np.float32))[..., None]
+            ash = lum * np.array([1.0, .97, 1.04], np.float32) * .96 + .03
+            col = mix(col, ash, (mo * .62)[..., None])
     col = finish(K, col)
     img = (np.clip(col[PAD:PAD + CH, PAD:PAD + CH], 0, 1) * 255).astype(np.uint8)
     out = out or f'{BLOCOS}/c_{ci:02d}_{cj:02d}.png'
@@ -508,7 +514,7 @@ def draw_obj(cv, o):
     elif k == 'wall':
         citylib.wall_seg(cv, np.array(o['A']) * S, np.array(o['B']) * S, o['h'] * S, 70, rng, broken=o['broken'])
     elif k == 'wtower':
-        citylib.wall_tower(cv, x, y, o['s'] * S, rng, roof=o['roof'], cone=o['cone'], broken=o['broken'])
+        citylib.wall_tower(cv, x, y, o['s'] * S, rng, roof=o['roof'], cone=o['cone'], broken=o['broken'], h=o['s'] * S * o['h'] if 'h' in o else None)
     elif k == 'gate':
         citylib.gatehouse(cv, x, y, o['s'] * S, rng)
     elif k == 'quay':
@@ -521,6 +527,12 @@ def draw_obj(cv, o):
         citylib.chapel(cv, x, y, o['s'] * S, rng)
     elif k == 'watermill':
         citylib.watermill(cv, x, y, o['s'] * S, rng)
+    elif k == 'foundation':
+        citylib.foundation(cv, x, y, o['w'] * S, o['d'] * S, rng, 70)
+    elif k == 'colonnade':
+        citylib.colonnade(cv, x, y, o['s'] * S, rng)
+    elif k == 'crater':
+        citylib.crater(cv, x, y, o['r'] * S, rng)
     elif k == 'lighthouse':
         arch.lighthouse(cv, x, y, o['s'] * S, rng)
 

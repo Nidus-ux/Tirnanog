@@ -1,6 +1,7 @@
 """Cidades desenhadas uma a uma, por cima do mundo gerado:
 - Velha Pulchritus: cidade portuária murada, com a cidade velha em ruínas do outro lado do rio;
-- Kálamos: vila de rio a sudoeste de Grande Arkadia.
+- Kálamos: vila de rio a sudoeste de Grande Arkadia;
+- Antiga Capital das Estrelas: as ruínas da grande cidade arrasada, com a mana de morte em volta.
 
 Lê o que preparar.py gerou (fields_base.npz, objects_base.pkl), tira a vegetação e os objetos que
 ficavam no lugar das cidades, acrescenta muralhas, ruas, casas, pontes etc., e grava fields.npz e
@@ -532,16 +533,112 @@ dK = ndi.distance_transform_edt(~KCLEAR).astype(np.float32)
 for a, b, c in KSP: SPOTS.append((a, b, c))
 ROADS = ROADS + KROADS
 
+# =====================================================================================
+# Antiga Capital das Estrelas: a grande cidade que um cataclismo arrasou. Planta em estrela
+# (oito avenidas saindo de uma praça central), anel de muralha quebrada, alicerces de casas,
+# colunatas, o observatório partido e a cratera no lugar da praça. Em volta, mana de morte
+# residual: a mata perde o verde e as árvores mais próximas secaram.
+# =====================================================================================
+re_ = np.random.default_rng(93)
+NEW_E0 = len(NEW)
+EC = np.array([1215., 1836.]); ERX, ERY = 46., 31.     # centro e raios do anel de muralha
+
+
+def eok(x, y, r=2.5):
+    return at('riv', x, y)[0] > r and ((x - EC[0]) / (ERX - 2)) ** 2 + ((y - EC[1]) / (ERY - 2)) ** 2 < 1
+
+
+add('crater', EC[0], EC[1], (EC[0] - 15, EC[1] - 12, EC[0] + 15, EC[1] + 12), r=10.5, flat=True)
+# avenidas em estrela e duas ruas em anel, tudo gasto e com falhas
+EST = []
+for k in range(8):
+    a = k * np.pi / 4 + np.pi / 8
+    pts = [EC + (np.cos(a) * 12, np.sin(a) * 9)]
+    for t in np.linspace(.42, 1.0, 5):
+        pts.append(EC + (np.cos(a) * ERX * t, np.sin(a) * ERY * t))
+    pts = np.array([p for p in pts if at('riv', *p)[0] > 2.5])
+    if len(pts) > 1: EST.append(pts)
+for f_ in (.48, .76):
+    ring = np.array([EC + (np.cos(a) * ERX * f_, np.sin(a) * ERY * f_) for a in np.linspace(0, 2 * np.pi, 49)])
+    seg = []
+    for p in ring:
+        if at('riv', *p)[0] > 2.5: seg.append(p)
+        elif len(seg) > 1: EST.append(np.array(seg)); seg = []
+        else: seg = []
+    if len(seg) > 1: EST.append(np.array(seg))
+for s in EST:
+    add('street', s[:, 0].mean(), s[:, 1].mean(), (s[:, 0].min() - 3, s[:, 1].min() - 3, s[:, 0].max() + 3, s[:, 1].max() + 3),
+        pts=s.tolist(), flat=True, w=3.2, worn=True)
+# muralha em anel, quebrada, com vãos nas avenidas
+ewall = np.array([EC + (np.cos(a) * (ERX + 3), np.sin(a) * (ERY + 3)) for a in np.linspace(0, 2 * np.pi, 41)])
+gates_ = [EC + (np.cos(k * np.pi / 4 + np.pi / 8) * (ERX + 3), np.sin(k * np.pi / 4 + np.pi / 8) * (ERY + 3)) for k in range(8)]
+wall_line(ewall, broken=True, h=3.4, tower_every=26, skip=gates_)
+# monumentos
+ESP = [(EC[0], EC[1], 13)]
+MON = [('wtower', EC + (-19, -13), dict(s=26., roof='ardósia', cone=False, broken=True, h=1.6)),   # observatório partido
+       ('colonnade', EC + (17, -12), dict(s=17.)),
+       ('colonnade', EC + (-15, 14), dict(s=14.)),
+       ('ruin', EC + (22, 13), dict(s=19)),
+       ('ruin', EC + (-30, -2), dict(s=15)),
+       ('ruin', EC + (3, -22), dict(s=14)),
+       ('ruin', EC + (31, -4), dict(s=13))]
+for k_, p, kw in MON:
+    if not eok(*p): continue
+    s_ = kw['s']
+    add(k_, p[0], p[1], (p[0] - s_ * 1.0, p[1] - s_ * 1.4, p[0] + s_ * 1.0, p[1] + s_ * .3), **kw)
+    ESP.append((p[0], p[1], s_ * .45))
+
+
+def efree(x, y, r):
+    return all((x - a) ** 2 + ((y - b) * 1.25) ** 2 > (r + c) ** 2 for a, b, c in ESP)
+
+
+ne = 0
+for k in range(12000):
+    x, y = re_.uniform(EC[0] - ERX, EC[0] + ERX), re_.uniform(EC[1] - ERY, EC[1] + ERY)
+    if not eok(x, y, 3): continue
+    if min(dpoly(np.array([[x, y]]), s_).min() for s_ in EST) < 2.3: continue
+    r = re_.random()
+    if r < .55:
+        w_, d_ = re_.uniform(5, 8.5), re_.uniform(3.5, 6)
+        if not efree(x, y, w_ * .38): continue
+        add('foundation', x, y, (x - w_, y - d_, x + w_, y + 2), w=w_, d=d_, flat=True)
+        ESP.append((x, y, w_ * .38))
+    elif r < .9:
+        s_ = re_.uniform(6, 11)
+        if not efree(x, y, s_ * .38): continue
+        add('ruin', x, y, (x - s_ * .9, y - s_ * 1.3, x + s_ * .9, y + s_ * .3), s=s_)
+        ESP.append((x, y, s_ * .38))
+    else:
+        if not efree(x, y, 2.5): continue
+        add('stones', x, y, (x - 7, y - 6, x + 7, y + 4), R=float(re_.uniform(3, 4.5)))
+        ESP.append((x, y, 2.5))
+    ne += 1
+print('Capital das Estrelas: peças', ne)
+# mana de morte: campo 'morte' (forte no miolo, some a ~120 unidades) e chão meio calçado nas ruínas
+yy_, xx_ = np.mgrid[0:WW, 0:WW]
+de = np.hypot((xx_ + .5 - EC[0]) / 1.25, yy_ + .5 - EC[1])
+F['morte'] = (np.clip(1 - (de - 30) / 75, 0, 1) ** 1.3).astype(np.float32)
+EIN = ((xx_ + .5 - EC[0]) / (ERX + 4)) ** 2 + ((yy_ + .5 - EC[1]) / (ERY + 4)) ** 2 < 1
+dE = ndi.distance_transform_edt(~EIN[1650:2048, 1000:1450]).astype(np.float32)
+dEf = np.full((WW, WW), 999., np.float32); dEf[1650:2048, 1000:1450] = dE
+for a, b, c in ESP: SPOTS.append((a, b, c))
+ROADS = ROADS + EST
+del yy_, xx_, de
+
 # ---------------- campos globais ----------------
 # urb: 1 na cidade (chão calçado), .5 na cidade velha (calçamento quebrado)
 urb = np.zeros((WW, WW), np.float32)
 urb[CITY] = 1.
 urb = np.maximum(urb, OLD * .5)
+urb = np.maximum(urb, EIN * .45)
+F['oculta'] = ndi.gaussian_filter(EIN.astype(np.float32), 1.5)   # trilhas e estradas somem dentro das ruínas
 urb = ndi.gaussian_filter(urb, .9)
 urb[~(F['coast'] > 0)] = 0
 F['urb'] = urb.astype(np.float32)
 clear = np.maximum(np.clip(1 - (dC - 2) / 6, 0, 1), np.clip(1 - dO / 3, 0, 1) * .45)
 clear = np.maximum(clear, np.clip(1 - (dK - 1) / 5, 0, 1))
+clear = np.maximum(clear, np.clip(1 - (dEf - 2) / 6, 0, 1))
 F['dec'] = (F['dec'] - clear * 40).astype(np.float32)
 F['pine'] = (F['pine'] - clear * 40).astype(np.float32)
 F['farm'] = (F['farm'] * (1 - np.clip(1 - dC / 4, 0, 1))).astype(np.float32)
@@ -550,22 +647,36 @@ F['farm'] = (F['farm'] * (1 - np.clip(1 - dC / 4, 0, 1))).astype(np.float32)
 NAT = {'tree', 'pine', 'bush', 'flowers', 'tuft', 'rock', 'reeds', 'field', 'house', 'ruin', 'dead', 'well', 'haystack', 'stones'}
 spt = np.array([(a, b, c) for a, b, c in SPOTS])
 kd = cKDTree(spt[:, :2])
+rs = []
+for r_ in ROADS:
+    for a, b in zip(r_[:-1], r_[1:]):
+        n = max(2, int(np.hypot(*(np.asarray(b) - a)) / .4))
+        rs.append(np.asarray(a) + np.linspace(0, 1, n)[:, None] * (np.asarray(b) - np.asarray(a)))
+kdr = cKDTree(np.vstack(rs))
 keep = []; removed = []
 for o in OBJ:
     if o['k'] in NAT:
         x, y = o['x'], o['y']; xi, yi = int(np.clip(x, 0, WW - 1)), int(np.clip(y, 0, WW - 1))
-        drop = dC[yi, xi] < 5 or dK[yi, xi] < 1.5
+        drop = dC[yi, xi] < 5 or dK[yi, xi] < 1.5 or dEf[yi, xi] < 3
         if not drop and OLD[yi, xi]:
             d, j = kd.query([x, y]); drop = d < spt[j, 2] + 3.5 or h01(int(x * 4), int(y * 4), 991) < .5 or o['k'] in ('field', 'house', 'ruin')
         if not drop and RIVFIX[0] < x < RIVFIX[2] and RIVFIX[1] < y < RIVFIX[3] and at('riv', x, y)[0] < 1.2:
             drop = True
         if not drop:
-            pts_ = np.array([[x, y]])
-            if min(dpoly(pts_, r_).min() for r_ in ROADS) < 3.2: drop = True
-            elif dC[yi, xi] < 40 or dK[yi, xi] < 40:
+            if kdr.query([x, y])[0] < 3.2: drop = True
+            elif dC[yi, xi] < 40 or dK[yi, xi] < 40 or dEf[yi, xi] < 40:
                 d, j = kd.query([x, y]); drop = d < spt[j, 2] + 2.5
         if drop:
             removed.append(o); continue
+        m_ = F['morte'][yi, xi]
+        if o['k'] in ('tree', 'pine') and m_ > .05:
+            hh = h01(int(x * 4), int(y * 4), 917)
+            if hh < m_ * .75 - .1:
+                removed.append(o)
+                o = dict(o, k='dead', h=float(o.get('h', o.get('r', 3) * 2.2)) * .8, grey=True)
+                NEW.append(o); continue
+            elif o['k'] == 'tree' and hh < m_ * 1.3:
+                removed.append(o); o = dict(o, tint='cinza'); NEW.append(o); continue
     keep.append(o)
 print('removidos', len(removed), {k: sum(1 for o in removed if o['k'] == k) for k in NAT})
 OBJ2 = keep + NEW
@@ -584,6 +695,10 @@ if not any(p['n'] == 'Kálamos' for p in d['places']):
 for p in d['places']:
     if p['n'] == 'Kálamos':
         p.update(t='cidade', x=float(KP[0]), y=float(KP[1] + 20))
+for p in d['places']:
+    if p['n'] == 'Antiga Capital das Estrelas':
+        p.update(x=float(EC[0]), y=float(EC[1] + ERY + 6))
+d['fx_mana'] = {'c': [float(EC[0]), float(EC[1])], 'pts': [[round(float(a), 1), round(float(b), 1)] for a, b, _ in ESP[1:]][:60]}
 d['harbor'] = [[243, 1213, 3.1], [239, 1236, 0.2], [219, 1270, 2.9], [205, 1302, 3.3], [203, 1326, 0.1], [251, 1190, 3.0]]
 json.dump(d, open(dj, 'w'), ensure_ascii=False, separators=(',', ':'))
 
@@ -598,3 +713,8 @@ ys, xs = np.nonzero(dK < 6)
 kb.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
 kbl = sorted({(i, j) for (x0, y0, x1, y1) in kb for i in range(int(x0 // 128), int(x1 // 128) + 1) for j in range(int(y0 // 128), int(y1 // 128) + 1)})
 print('repintar Kálamos:', ' '.join(f'{i} {j}' for i, j in kbl))
+eb = [o['bb'] for o in NEW[NEW_E0:]] + [o['bb'] for o in removed if F['morte'][int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] > 0 or dEf[int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] < 45]
+ys, xs = np.nonzero(F['morte'] > 0)
+eb.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+ebl = sorted({(i, j) for (x0, y0, x1, y1) in eb for i in range(int(x0 // 128), int(x1 // 128) + 1) for j in range(int(y0 // 128), int(y1 // 128) + 1)})
+print('repintar Estrelas:', ' '.join(f'{i} {j}' for i, j in ebl))

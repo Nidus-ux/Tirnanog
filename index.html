@@ -244,6 +244,17 @@ function drawRot(c){if(!data||!data.rot)return;const [cx0,cy0,R0]=data.rotc;cons
       if(px<-20||py<-20||px>vw+20||py>vh+20)continue;const a=Math.sin(ph*Math.PI)*(.45+.4*e[2])*(.6+.4*Math.sin(T*5+i*3+k));
       const r=base*(.6+.6*hsh(i,k+9));const g2=c.createRadialGradient(px,py,0,px,py,r*4);g2.addColorStop(0,`rgba(255,120,80,${a})`);g2.addColorStop(.3,`rgba(255,60,40,${a*.5})`);g2.addColorStop(1,'rgba(255,40,30,0)');
       c.fillStyle=g2;c.beginPath();c.arc(px,py,r*4,0,7);c.fill()}});c.restore()}
+// mana de morte nas ruínas da Capital das Estrelas: brilho fraco na cratera e partículas pálidas que sobem devagar
+function drawMana(c){const m=data&&data.fx_mana;if(!m)return;const [sx,sy]=w2s(m.c[0],m.c[1]),z=cam.z,R=70*z;
+  if(sx+R<0||sy+R<0||sx-R>vw||sy-R>vh)return;c.save();c.globalCompositeOperation='lighter';
+  const pu=.5+.5*Math.sin(T*.7),g=c.createRadialGradient(sx,sy,0,sx,sy,16*z);g.addColorStop(0,`rgba(200,190,255,${.16+.1*pu})`);g.addColorStop(1,'rgba(200,190,255,0)');
+  c.fillStyle=g;c.beginPath();c.ellipse(sx,sy,16*z,11*z,0,0,7);c.fill();
+  const base=clamp(1.1*z,1,5);
+  m.pts.forEach((p,i)=>{for(let k=0;k<2;k++){const sp=.025+.025*hsh(i,k),ph=(T*sp+hsh(i,k+11))%1;
+    const x=p[0]+Math.sin(T*.35+i*1.3+k)*3*ph,y=p[1]-ph*22;const [px,py]=w2s(x,y);if(px<-20||py<-20||px>vw+20||py>vh+20)continue;
+    const a=Math.sin(ph*Math.PI)*.38,r=base*(.7+.6*hsh(i,k+4));const g2=c.createRadialGradient(px,py,0,px,py,r*3.5);
+    g2.addColorStop(0,`rgba(225,220,255,${a})`);g2.addColorStop(.35,`rgba(170,160,230,${a*.45})`);g2.addColorStop(1,'rgba(150,140,220,0)');
+    c.fillStyle=g2;c.beginPath();c.arc(px,py,r*3.5,0,7);c.fill()}});c.restore()}
 function drawBaseFX(){const c=bc;c.setTransform(DPR,0,0,DPR,0,0);
   if(L.anim)drawShoreWaves(c);
   if(L.clouds)drawCloudShadows(c);
@@ -259,7 +270,7 @@ function drawOverlay(){oc.setTransform(DPR,0,0,DPR,0,0);oc.clearRect(0,0,vw,vh);
     (data.routes||[]).forEach((r,i)=>{const c=data._rl[i];for(let k=0;k<2;k++){const u=T*(14+i*2)*(i%2?-1:1)+c[c.length-1]*(k*.5+i*.17);let [wx,wy,a]=along(r,c,u);if(i%2)a+=Math.PI;const [x,y]=w2s(wx,wy);if(x<-60||y<-60||x>vw+60||y>vh+60)continue;drawShip(oc,x,y,a,clamp(15*z,7,34))}})}
   if(L.anim){drawSparkles(oc);drawSmoke(oc);drawBirds(oc)}
   if(L.clouds)drawFog(oc);
-  if(L.anim)drawRot(oc);
+  if(L.anim){drawRot(oc);drawMana(oc)}
   if(L.clouds)drawCloudLayer(oc);
   if(!L.labels)return;const k=Math.pow(cam.z/fitZ(),.45);
   for(const p of places){if(!p.n)continue;const big=p.t==='castelo'||p.t==='porto',sk=p.t==='caveira',port=p.t==='porto';

@@ -105,6 +105,7 @@ TREE_TINTS = {
     'outono': (P['autumn'], mix(P['autumn'], P['warm'], .45), P['autumn2']), 'ferrugem': (P['autumn2'], P['autumn'], mix(P['autumn2'], INK, .3)),
     'florida': (mix(P['bloom'], P['fmd'], .25), mix(P['bloom'], P['warm'], .5), mix(P['bloom'], P['shd'], .45)),
     'oliva': (mix(P['fmd'], P['dry'], .35), mix(P['flt'], P['dry'], .4), mix(P['fdk'], P['shd'], .3)),
+    'cinza': (mix(P['fmd'], C('#9b9a97'), .55), mix(P['flt'], C('#cdc9c2'), .5), mix(P['fdk'], C('#5e5a64'), .5)),   # mata tocada pela mana de morte
 }
 
 
