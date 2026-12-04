@@ -2,7 +2,7 @@
 - Velha Pulchritus: cidade portuária murada, com a cidade velha em ruínas do outro lado do rio;
 - Kálamos: vila de rio a sudoeste de Grande Arkadia;
 - Antiga Capital das Estrelas: as ruínas da grande cidade arrasada, com a mana de morte em volta;
-- Vila da Constelação de Fraco: povoado cujas casas e vielas desenham uma constelação, que acende à noite.
+- Vilarejo da Constelação de Draco: povoado cujas casas e vielas desenham Draco (com o cinturão de Órion no corpo), que acende à noite.
 
 Lê o que preparar.py gerou (fields_base.npz, objects_base.pkl), tira a vegetação e os objetos que
 ficavam no lugar das cidades, acrescenta muralhas, ruas, casas, pontes etc., e grava fields.npz e
@@ -628,17 +628,23 @@ ROADS = ROADS + EST
 del yy_, xx_, de
 
 # =====================================================================================
-# Vila da Constelação de Fraco: povoado espalhado no campo a leste das Fazendas Fulgrim.
-# Cada estrela da constelação de Fraco é um grupinho de casas, e as vielas seguem as linhas
-# da constelação. De dia parece só um povoado solto; à noite (no visualizador) acendem só
-# as estrelas e as lanternas das vielas, e o desenho da constelação aparece.
+# Vilarejo da Constelação de Draco: povoado no campo a leste das Fazendas Fulgrim.
+# Cada estrela de Draco é um grupinho de casas, e as vielas seguem as linhas da constelação:
+# a cabeça em losango, o pescoço, o corpo e a cauda. No meio do corpo, três estrelas iguais em
+# linha reta fazem o cinturão de Órion. À noite (no visualizador) acendem as estrelas e as
+# lanternas das vielas; as casas de fora do desenho ficam quase todas apagadas.
 # =====================================================================================
 rf = np.random.default_rng(97)
 NEW_F0 = len(NEW)
 FC = np.array([1910., 1605.])
-FSTARS = np.array([(-58, 10), (-35, -8), (-12, 4), (10, -20), (34, -6), (52, -28), (60, 6), (14, 22), (-4, 40), (30, 38)]) * [.9, 1] + FC
-FMAG = [2, 1, 2, 1, 2, 3, 2, 3, 2, 3]            # 1 = mais brilhante
-FLINES = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (4, 6), (2, 7), (7, 8), (7, 9)]
+FSTARS = np.array([(52, -30), (64, -22), (60, -9), (46, -16),          # cabeça
+                   (34, -3), (24, 11),                                  # pescoço
+                   (10, 18), (-5, 14), (-20, 10),                       # cinturão de Órion
+                   (-32, 2), (-40, -14), (-54, -6), (-54, 12)]) * [.9, 1] + FC   # cauda, terminando na lagoa
+FMAG = [2, 3, 2, 3, 2, 3, 1, 1, 1, 3, 2, 3, 2]   # 1 = mais brilhante
+BELT = (6, 7, 8)
+TAIL = 12
+FLINES = [(0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 12)]
 # lagoa onde o riacho do norte terminava, ao lado da primeira estrela
 yy_, xx_ = np.mgrid[1590:1625, 1835:1868]
 pbox = (slice(1590, 1625), slice(1835, 1868))
@@ -650,14 +656,14 @@ F['wNew'][pbox] = np.where(dp_ < 3, np.maximum(F['wNew'][pbox], 2.6), F['wNew'][
 F['riv'][pbox] = np.minimum(F['vOld'][pbox], F['vNew'][pbox])
 # vielas pelas linhas da constelação, e uma trilha até as lavouras de Fulgrim
 FST = [np.array([FSTARS[a], FSTARS[b]]) for a, b in FLINES]
-FST.append(np.array([FSTARS[0], (1840, 1622), (1818, 1626), (1798, 1630)]))
+FST.append(np.array([FSTARS[TAIL], (1840, 1624), (1818, 1627), (1798, 1630)]))
 for s in FST:
     add('street', s[:, 0].mean(), s[:, 1].mean(), (s[:, 0].min() - 3, s[:, 1].min() - 3, s[:, 0].max() + 3, s[:, 1].max() + 3),
         pts=s.tolist(), flat=True, w=2.2, style='terra')
 FSP = []
 for i, (sx, sy) in enumerate(FSTARS):
     m = FMAG[i]
-    if i == 3:      # a estrela mais forte: torre de vigia das estrelas
+    if i == BELT[1]:      # a estrela do meio do cinturão: torre de vigia das estrelas
         add('tower', sx, sy, (sx - 6, sy - 22, sx + 7, sy + 3), s=12, roof='ardósia', crenel=False, nolight=True)
         FSP.append((sx, sy, 4))
     else:
@@ -677,10 +683,28 @@ for i, (sx, sy) in enumerate(FSTARS):
         add('house', x, y, (x - s_ * .6, y - s_ * 1.4, x + s_ * 1.1, y + s_ * .2), s=s_, roof=str(rf.choice(['palha', 'palha', 'telha'])),
             kind=str(rf.choice(['gable', 'long'])), timber=bool(rf.random() < .4), nolight=True)
         FSP.append((x, y, s_ * .45)); n_ -= 1
-add('well', FSTARS[0][0] - 6, FSTARS[0][1] + 5, (FSTARS[0][0] - 11, FSTARS[0][1] - 1, FSTARS[0][0] - 1, FSTARS[0][1] + 8), s=5, nolight=True)
-FSP.append((FSTARS[0][0] - 6, FSTARS[0][1] + 5, 3))
+wx_, wy_ = FSTARS[TAIL] + (6, 4)
+add('well', wx_, wy_, (wx_ - 5, wy_ - 6, wx_ + 5, wy_ + 3), s=5, nolight=True)
+FSP.append((wx_, wy_, 3))
+# casas de fora da constelação, encostadas nas vielas; só algumas acendem, e fraquinho
+nx = 0
+for k in range(3000):
+    s__ = FST[int(rf.integers(0, len(FST) - 1))]
+    t = rf.uniform(.15, .85); p = s__[0] + (s__[-1] - s__[0]) * t
+    u = (s__[-1] - s__[0]) / max(np.hypot(*(s__[-1] - s__[0])), 1e-6); nrm = np.array([-u[1], u[0]])
+    x, y = p + nrm * rf.choice([-1, 1]) * rf.uniform(4.5, 8) + rf.normal(0, 1, 2)
+    s_ = rf.uniform(3.9, 4.8)
+    foot = np.array([(x - s_ * .35, y), (x + s_ * .75, y), (x + s_ * .75, y - s_ * .35), (x - s_ * .35, y - s_ * .35)])
+    if any((x - a_) ** 2 + ((y - b_) * 1.25) ** 2 < (c_ + s_ * .45) ** 2 for a_, b_, c_ in FSP): continue
+    if min(np.hypot(x - a_, y - b_) for a_, b_ in FSTARS) < 7: continue          # longe das estrelas, para não confundir o desenho
+    if min(dpoly(foot, s___).min() for s___ in FST) < 2.2 or (at('riv', foot[:, 0], foot[:, 1]) < 2).any(): continue
+    if F['dec'][int(y), int(x)] > -3: continue
+    add('house', x, y, (x - s_ * .6, y - s_ * 1.4, x + s_ * 1.1, y + s_ * .2), s=s_, roof=str(rf.choice(['palha', 'palha', 'telha', 'ardósia'])),
+        kind=str(rf.choice(['gable', 'long'])), timber=bool(rf.random() < .4), nolight=bool(rf.random() > .3))
+    FSP.append((x, y, s_ * .45)); nx += 1
+    if nx >= 28: break
 NEW_F1 = len(NEW)
-print('Constelação de Fraco: casas', sum(1 for o in NEW[NEW_F0:] if o['k'] == 'house'))
+print('Constelação de Draco: casas', sum(1 for o in NEW[NEW_F0:] if o['k'] == 'house'), '(fora do desenho:', nx, ')')
 FCLEAR = np.zeros((WW, WW), bool)
 for a, b, c in FSP:
     FCLEAR[int(b - c - 4):int(b + c + 4), int(a - c - 5):int(a + c + 5)] = True
@@ -761,12 +785,14 @@ for p in d['places']:
 for p in d['places']:
     if p['n'] == 'Antiga Capital das Estrelas':
         p.update(x=float(EC[0]), y=float(EC[1] + ERY + 6))
-if not any(p['n'] == 'Vila da Constelação de Fraco' for p in d['places']):
-    d['places'].append({'n': 'Vila da Constelação de Fraco', 't': 'vila', 'x': 0, 'y': 0})
+d['places'] = [p for p in d['places'] if p['n'] != 'Vila da Constelação de Fraco']
+if not any(p['n'] == 'Vilarejo da Constelação de Draco' for p in d['places']):
+    d['places'].append({'n': 'Vilarejo da Constelação de Draco', 't': 'vila', 'x': 0, 'y': 0})
 for p in d['places']:
-    if p['n'] == 'Vila da Constelação de Fraco':
-        p.update(t='vila', x=float(FC[0]), y=float(FC[1] + 48))
-d['fx_const'] = {'stars': [[round(float(x), 1), round(float(y) - 3, 1), m] for (x, y), m in zip(FSTARS, FMAG)], 'lines': [list(l) for l in FLINES]}
+    if p['n'] == 'Vilarejo da Constelação de Draco':
+        p.update(t='vila', x=float(FC[0]), y=float(FC[1] + 32))
+d['fx_const'] = {'stars': [[round(float(x), 1), round(float(y) - 3, 1), m, int(i in BELT)] for i, ((x, y), m) in enumerate(zip(FSTARS, FMAG))],
+                 'lines': [list(l) for l in FLINES]}
 d['fx_mana'] = {'c': [float(EC[0]), float(EC[1])], 'pts': [[round(float(a), 1), round(float(b), 1)] for a, b, _ in ESP[1:]][:60]}
 d['harbor'] = [[243, 1213, 3.1], [239, 1236, 0.2], [219, 1270, 2.9], [205, 1302, 3.3], [203, 1326, 0.1], [251, 1190, 3.0]]
 json.dump(d, open(dj, 'w'), ensure_ascii=False, separators=(',', ':'))
@@ -790,4 +816,4 @@ print('repintar Estrelas:', ' '.join(f'{i} {j}' for i, j in ebl))
 fb = [o['bb'] for o in NEW[NEW_F0:NEW_F1]] + [o['bb'] for o in removed if dFf[int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] < 45]
 fb.append((1835, 1590, 1868, 1625))
 fbl = sorted({(i, j) for (x0, y0, x1, y1) in fb for i in range(int(x0 // 128), int(x1 // 128) + 1) for j in range(int(y0 // 128), int(y1 // 128) + 1)})
-print('repintar Fraco:', ' '.join(f'{i} {j}' for i, j in fbl))
+print('repintar Draco:', ' '.join(f'{i} {j}' for i, j in fbl))

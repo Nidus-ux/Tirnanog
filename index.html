@@ -210,7 +210,8 @@ function drawNight(c){if(nightK<.01)return;c.save();
   if(data&&data.rot){const [sx,sy]=w2s(data.rotc[0],data.rotc[1]);const rr=data.rotc[2]*cam.z*1.3;const g=c.createRadialGradient(sx,sy,0,sx,sy,rr);
     g.addColorStop(0,`rgba(255,50,30,${.32*nightK*(.8+.2*Math.sin(T*1.1))})`);g.addColorStop(1,'rgba(255,40,30,0)');c.globalAlpha=1;c.fillStyle=g;c.beginPath();c.arc(sx,sy,rr,0,7);c.fill()}
   c.restore()}
-// Vila da Constelação de Fraco: à noite as casas-estrela e as lanternas das vielas desenham a constelação
+// Vilarejo da Constelação de Draco: à noite as casas-estrela e as lanternas das vielas desenham a constelação;
+// as três estrelas do cinturão de Órion, no corpo do dragão, brilham num branco-azulado
 function drawConstellation(c){const K=data.fx_const,z=cam.z,st=K.stars;
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const s of st){const [x,y]=w2s(s[0],s[1]);x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
   if(x1<-60||y1<-60||x0>vw+60||y0>vh+60)return;
@@ -222,10 +223,13 @@ function drawConstellation(c){const K=data.fx_const,z=cam.z,st=K.stars;
       c.globalAlpha=nightK*(.42+.18*Math.sin(T*2.2+li*1.7+k*.9));c.drawImage(FX.glow,x-lr,y-lr,lr*2,lr*2)}});
   st.forEach((s,i)=>{const [x,y]=w2s(s[0],s[1]),m=s[2],tw=.82+.18*Math.sin(T*(1.1+i*.23)+i*2.1);
     const rr=clamp((m===1?9:m===2?6.5:4.5)*z,m===1?7:m===2?5:3.5,m===1?70:m===2?50:36);
-    c.globalAlpha=nightK*tw;c.drawImage(FX.glow,x-rr,y-rr,rr*2,rr*2);
+    const blue=s[3]===1,col=blue?'205,225,255':'255,244,215';
+    if(blue){const g0=c.createRadialGradient(x,y,0,x,y,rr*1.15);g0.addColorStop(0,`rgba(225,236,255,${.9*nightK*tw})`);g0.addColorStop(.3,`rgba(150,185,255,${.45*nightK*tw})`);g0.addColorStop(1,'rgba(120,160,255,0)');
+      c.globalAlpha=1;c.fillStyle=g0;c.beginPath();c.arc(x,y,rr*1.15,0,7);c.fill()}
+    else{c.globalAlpha=nightK*tw;c.drawImage(FX.glow,x-rr,y-rr,rr*2,rr*2)}
     const sp=rr*(m===1?1.5:1.15)*tw;c.globalAlpha=1;
     for(const [dx,dy,f] of [[1,0,1],[0,1,1],[.7,.7,.45],[.7,-.7,.45]]){const g=c.createLinearGradient(x-dx*sp*f,y-dy*sp*f,x+dx*sp*f,y+dy*sp*f);
-      g.addColorStop(0,'rgba(255,240,205,0)');g.addColorStop(.5,`rgba(255,244,215,${.85*nightK*tw})`);g.addColorStop(1,'rgba(255,240,205,0)');
+      g.addColorStop(0,`rgba(${col},0)`);g.addColorStop(.5,`rgba(${col},${.85*nightK*tw})`);g.addColorStop(1,`rgba(${col},0)`);
       c.strokeStyle=g;c.lineWidth=Math.max(1,rr*.09);c.beginPath();c.moveTo(x-dx*sp*f,y-dy*sp*f);c.lineTo(x+dx*sp*f,y+dy*sp*f);c.stroke()}
     c.globalAlpha=nightK;c.fillStyle='rgba(255,250,235,.95)';c.beginPath();c.arc(x,y,Math.max(1,rr*.12),0,7);c.fill()});
   c.restore()}
