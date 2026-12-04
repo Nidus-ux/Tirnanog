@@ -1,4 +1,5 @@
-"""Peças de cidade grande: muralha em trechos, torres de muralha, portão, cais, molhe e ruas.
+"""Peças das cidades desenhadas à mão: muralha, torres, portão, cais e molhe, ruas, praça, barracas,
+capela, moinho d'água e as peças de ruína (alicerces, colunata, cratera).
 Mesmo traço da arch.py (luz do noroeste, nanquim que passa do canto, aquarela fora de registro)."""
 from core import *
 import arch

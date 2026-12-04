@@ -48,6 +48,11 @@ def add(_k, x, y, bb, **kw):
 
 rng = np.random.default_rng(77)
 
+# =====================================================================================
+# Velha Pulchritus: cidade portuária murada na costa oeste, com porto, molhe e farol, e a
+# cidade velha em ruínas do outro lado do rio.
+# =====================================================================================
+
 # ---------------- geometria ----------------
 # margem norte do rio, de leste para oeste (rio + 3 unidades)
 bank = []
@@ -645,7 +650,7 @@ FMAG = [2, 3, 2, 3, 2, 3, 1, 1, 1, 3, 2, 3, 2]   # 1 = mais brilhante
 BELT = (6, 7, 8)
 TAIL = 12
 FLINES = [(0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 12)]
-# lagoa onde o riacho do norte terminava, ao lado da primeira estrela
+# lagoa onde o riacho do norte terminava, ao lado da ponta da cauda
 yy_, xx_ = np.mgrid[1590:1625, 1835:1868]
 pbox = (slice(1590, 1625), slice(1835, 1868))
 ang_ = np.arctan2(yy_ + .5 - 1606, xx_ + .5 - 1850)
@@ -714,7 +719,7 @@ for a, b, c in FSP: SPOTS.append((a, b, c))
 ROADS = ROADS + FST
 
 # ---------------- campos globais ----------------
-# urb: 1 na cidade (chão calçado), .5 na cidade velha (calçamento quebrado)
+# urb: 1 em Pulchritus (chão calçado), .5 na cidade velha e .45 na Capital das Estrelas (calçamento quebrado)
 urb = np.zeros((WW, WW), np.float32)
 urb[CITY] = 1.
 urb = np.maximum(urb, OLD * .5)
@@ -730,7 +735,7 @@ F['dec'] = (F['dec'] - clear * 40).astype(np.float32)
 F['pine'] = (F['pine'] - clear * 40).astype(np.float32)
 F['farm'] = (F['farm'] * (1 - np.clip(1 - dC / 4, 0, 1))).astype(np.float32)
 
-# ---------------- objetos que saem para dar lugar à cidade ----------------
+# ---------------- objetos que saem para dar lugar às cidades ----------------
 NAT = {'tree', 'pine', 'bush', 'flowers', 'tuft', 'rock', 'reeds', 'field', 'house', 'ruin', 'dead', 'well', 'haystack', 'stones'}
 spt = np.array([(a, b, c) for a, b, c in SPOTS])
 kd = cKDTree(spt[:, :2])
@@ -771,7 +776,7 @@ pickle.dump(OBJ2, open(f'{WD}/objects.pkl', 'wb'))
 np.savez(f'{WD}/fields.npz', **F)
 print('novos', len(NEW), 'total', len(OBJ2))
 
-# ---------------- visualizador: rótulo da cidade e navios ancorados ----------------
+# ---------------- visualizador: rótulos, navios ancorados, mana e constelação ----------------
 dj = SITE / 'data.json'
 d = json.load(open(dj))
 for p in d['places']:
@@ -797,23 +802,27 @@ d['fx_mana'] = {'c': [float(EC[0]), float(EC[1])], 'pts': [[round(float(a), 1), 
 d['harbor'] = [[243, 1213, 3.1], [239, 1236, 0.2], [219, 1270, 2.9], [205, 1302, 3.3], [203, 1326, 0.1], [251, 1190, 3.0]]
 json.dump(d, open(dj, 'w'), ensure_ascii=False, separators=(',', ':'))
 
-# ---------------- blocos afetados ----------------
-boxes = [o['bb'] for o in removed + NEW]
-ys, xs = np.nonzero(urb > 1e-4)
-boxes.append((xs.min() - 1, ys.min() - 1, xs.max() + 2, ys.max() + 2))
-blocos = sorted({(i, j) for (x0, y0, x1, y1) in boxes for i in range(int(x0 // 128), int(x1 // 128) + 1) for j in range(int(y0 // 128), int(y1 // 128) + 1)})
-print('repintar:', ' '.join(f'{i} {j}' for i, j in blocos))
-kb = [o['bb'] for o in NEWK] + [o['bb'] for o in removed if dK[int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] < 45]
-ys, xs = np.nonzero(dK < 6)
-kb.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
-kbl = sorted({(i, j) for (x0, y0, x1, y1) in kb for i in range(int(x0 // 128), int(x1 // 128) + 1) for j in range(int(y0 // 128), int(y1 // 128) + 1)})
-print('repintar Kálamos:', ' '.join(f'{i} {j}' for i, j in kbl))
-eb = [o['bb'] for o in NEW[NEW_E0:NEW_F0]] + [o['bb'] for o in removed if F['morte'][int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] > 0 or dEf[int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] < 45]
-ys, xs = np.nonzero(F['morte'] > 0)
-eb.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
-ebl = sorted({(i, j) for (x0, y0, x1, y1) in eb for i in range(int(x0 // 128), int(x1 // 128) + 1) for j in range(int(y0 // 128), int(y1 // 128) + 1)})
-print('repintar Estrelas:', ' '.join(f'{i} {j}' for i, j in ebl))
-fb = [o['bb'] for o in NEW[NEW_F0:NEW_F1]] + [o['bb'] for o in removed if dFf[int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] < 45]
-fb.append((1835, 1590, 1868, 1625))
-fbl = sorted({(i, j) for (x0, y0, x1, y1) in fb for i in range(int(x0 // 128), int(x1 // 128) + 1) for j in range(int(y0 // 128), int(y1 // 128) + 1)})
-print('repintar Draco:', ' '.join(f'{i} {j}' for i, j in fbl))
+# ---------------- blocos afetados, cidade por cidade ----------------
+
+
+def blocos(boxes):
+    return sorted({(i, j) for (x0, y0, x1, y1) in boxes for i in range(int(x0 // 128), int(x1 // 128) + 1) for j in range(int(y0 // 128), int(y1 // 128) + 1)})
+
+
+def perto(o, dist, lim=45):
+    return dist[int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] < lim
+
+
+def caixa(mask):
+    ys, xs = np.nonzero(mask)
+    return (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
+
+
+pb = [o['bb'] for o in NEW[:NEW_K0]] + [o['bb'] for o in removed if perto(o, dC) or (RIVFIX[0] < o['x'] < RIVFIX[2] and RIVFIX[1] < o['y'] < RIVFIX[3])]
+pb += [caixa(CITY | OLD), RIVFIX]
+kb = [o['bb'] for o in NEWK] + [o['bb'] for o in removed if perto(o, dK)] + [caixa(dK < 6)]
+eb = [o['bb'] for o in NEW[NEW_E0:NEW_F0] + NEW[NEW_F1:]] + [o['bb'] for o in removed if perto(o, dEf) or F['morte'][int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] > 0]
+eb += [caixa(F['morte'] > 0)]
+fb = [o['bb'] for o in NEW[NEW_F0:NEW_F1]] + [o['bb'] for o in removed if perto(o, dFf)] + [(1835, 1590, 1868, 1625)]
+for nome, bx in (('Velha Pulchritus', pb), ('Kálamos', kb), ('Capital das Estrelas', eb), ('Draco', fb)):
+    print(f'repintar {nome}:', ' '.join(f'{i} {j}' for i, j in blocos(bx)))
