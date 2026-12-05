@@ -85,6 +85,12 @@ lights = [[round(o['x'], 1), round(o['y'] - o['s'] * .35, 1), 1] for i, o in enu
           if o['k'] == 'house' and not o.get('nolight') and (not o.get('city') or h01(i, 1) < .45)]
 lights += [[round(o['x'], 1), round(o['y'] - o['s'] * (1.1 if o['k'] == 'lighthouse' else .5), 1), 3] for o in O if o['k'] in ('castle', 'lighthouse')]
 lights += [[round(o['x'], 1), round(o['y'] - o['s'] * .7, 1), 2] for o in O if o['k'] in ('tower', 'temple', 'windmill', 'mine') and not o.get('nolight')]
+# Camelot e a Távola: janelas acesas no salão, nas torres e na rotunda
+for o in O:
+    if o['k'] == 'camelot':
+        lights += [[round(o['x'] + dx * o['s'], 1), round(o['y'] + dy * o['s'], 1), 2] for dx, dy in ((-.2, -.33), (-.32, -.33), (.2, -.55), (.2, -.8), (-.5, -.4), (.43, -.45), (-.66, -.2), (.68, -.25))]
+    elif o['k'] == 'tavola':
+        lights += [[round(o['x'] + dx * o['s'], 1), round(o['y'] - .13 * o['s'], 1), 2] for dx in (-.22, 0, .22)]
 big = [o for o in O if o['k'] == 'mtn' and o['big'] and o['H'] > 30]
 fog = [[round(o['x'], 1), round(o['y'] - o['H'] * .35, 1), round(o['W'] * .9, 1)] for o in r.choice(big, min(70, len(big)), replace=False)]
 d = json.load(open(SITE / 'data.json'))

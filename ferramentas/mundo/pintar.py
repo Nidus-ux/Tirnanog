@@ -14,6 +14,8 @@ from core import C, mix, INK, SHD, paint as skpaint
 import veg, relief, build, arch
 import rot as rotlib
 import city as citylib
+import fey
+import avalon
 
 WD = str(SAIDA)
 WW = 2048
@@ -193,6 +195,16 @@ def paint_chunk(ci, cj, out=None, quiet=False):
             col = mix(col, pave, wgt[..., None])
         else:
             urb = np.zeros((N, N), np.float32)
+        fe_, fn_ = K.f('fey_e'), K.f('fey_n')
+        if np.abs(fe_).max() > .01:   # Eldarya: o chão de cada corte toma a cor da sua estação
+            E_, W_, N_, S_ = np.clip(fe_, 0, 1), np.clip(-fe_, 0, 1), np.clip(fn_, 0, 1), np.clip(-fn_, 0, 1)
+            m4 = {'inv': W_ * N_, 'ver': E_ * N_, 'out': W_ * S_, 'pri': E_ * S_}
+            snow = mix(H('#f3f6f9'), H('#d9e3ee'), sm(-1, 1, nM * .7 + nS * .3)[..., None] * .6)
+            gold = mix(H('#e2cf74'), H('#cdb85a'), sm(-1, 1, nM)[..., None] * .5)
+            spring = mix(H('#b6d98a'), H('#ecc3cf'), (sm(.6, 1.1, nXS + .4 * nS) * .7)[..., None])
+            fall = mix(H('#d29a52'), H('#b8673a'), sm(-1, 1, nM * .6 + nS * .4)[..., None] * .7)
+            for key, colr in (('inv', snow), ('ver', gold), ('pri', spring), ('out', fall)):
+                col = mix(col, colr, (sm(.05, .6, m4[key]) * .78)[..., None])
         col *= (1 + .035 * nS)[..., None]
     else:
         col = np.zeros((N, N, 3), np.float32); hs = np.zeros((N, N), np.float32)
@@ -460,6 +472,20 @@ def draw_obj(cv, o):
             arch.smoke(cv, x + o['s'] * S * .25, y - o['s'] * S * .9, o['s'] * S * 1.6, rng)
     elif k == 'castle':
         arch.castle(cv, x, y, o['s'] * S * .9, rng)
+    elif k == 'camelot':
+        avalon.camelot(cv, x, y, o['s'] * S, rng)
+    elif k == 'tavola':
+        avalon.tavola(cv, x, y, o['s'] * S, rng)
+    elif k == 'espada_pedra':
+        avalon.espada_pedra(cv, x, y, o['s'] * S, rng)
+    elif k == 'lica':
+        avalon.lica(cv, x, y, o['w'] * S, o['d'] * S, rng, s=10 * S)
+    elif k == 'ilha':
+        avalon.ilha(cv, x, y, o['rx'] * S, o['ry'] * S, rng, s=10 * S)
+    elif k == 'lirios':
+        avalon.lirios(cv, x, y, o['s'] * S, rng)
+    elif k == 'excalibur':
+        avalon.excalibur(cv, x, y, o['s'] * S, rng)
     elif k == 'tower':
         arch.tower(cv, x, y, o['s'] * S, rng, roof=o.get('roof', 'ardósia'), crenel=o.get('crenel', False), banner=True)
     elif k == 'temple':
@@ -527,6 +553,42 @@ def draw_obj(cv, o):
         citylib.chapel(cv, x, y, o['s'] * S, rng)
     elif k == 'watermill':
         citylib.watermill(cv, x, y, o['s'] * S, rng)
+    elif k == 'worldtrunk':
+        fey.trunk(cv, x, y, o['w'] * S, rng)
+    elif k in ('runa', 'lanterna', 'cogumelo'):
+        fey.desenhar(cv, o['peca'], x, y, h=o['s'] * S)
+    elif k == 'elfpalace':
+        fey.elfpalace(cv, x, y, o['s'] * S, rng, o['court'], banner=C(o['banner']))
+    elif k == 'elfhouse':
+        fey.elfhouse(cv, x, y, o['s'] * S, rng, o['court'])
+    elif k == 'fairyring':
+        fey.fairy_ring(cv, x, y, o['r'] * S, rng)
+    elif k == 'elfcottage':
+        fey.elfcottage(cv, x, y, o['s'] * S, rng, o['court'])
+    elif k == 'treehouse':
+        fey.elftreehouse(cv, x, y, o['s'] * S, rng, o['court'], o['tint'])
+    elif k == 'jardim':
+        fey.jardim(cv, x, y, o['w'] * S, o['d'] * S, rng, o['court'], s=10 * S, oval=o.get('oval', False))
+    elif k == 'canteiro':
+        fey.canteiro(cv, x, y, o['s'] * S, rng, o['court'])
+    elif k == 'lago':
+        fey.lago(cv, x, y, o['rx'] * S, o['ry'] * S, rng, o['tipo'], s=10 * S)
+    elif k == 'cristal':
+        fey.cristal(cv, x, y, o['s'] * S, rng)
+    elif k == 'arco':
+        fey.arco(cv, x, y, o['s'] * S, rng, o['court'])
+    elif k == 'pomar':
+        fey.pomar(cv, x, y, o['w'] * S, o['d'] * S, rng, s=10 * S)
+    elif k == 'praca_sol':
+        fey.praca_sol(cv, x, y, o['rx'] * S, o['ry'] * S, rng, s=10 * S)
+    elif k == 'arena':
+        citylib.arena(cv, x, y, o['rx'] * S, o['ry'] * S, o['h'] * S, rng)
+    elif k == 'guildhall':
+        citylib.guildhall(cv, x, y, o['s'] * S, rng)
+    elif k == 'training':
+        citylib.training_yard(cv, x, y, o['w'] * S, o['d'] * S, rng, 70)
+    elif k == 'tent':
+        build.tent(cv, x, y, o['s'] * S, rng, col=C(o['col']))
     elif k == 'foundation':
         citylib.foundation(cv, x, y, o['w'] * S, o['d'] * S, rng, 70)
     elif k == 'colonnade':

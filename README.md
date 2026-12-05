@@ -11,17 +11,17 @@ A raiz do repositório é o site publicado no GitHub Pages:
 | `index.html` | o visualizador (canvas 2D, sem dependências além das fontes do Google) |
 | `data.json` | nomes dos lugares, rotas dos navios, criaturas, Podridão e pontos dos efeitos |
 | `t/` | pirâmide de ladrilhos WebP de 1024 px, níveis 0 a 4 |
-| `fx/` | nuvens e anéis de onda usados pela animação |
+| `fx/` | nuvens e anéis de onda da animação, e a copa da Árvore do Mundo, que fica por cima do mapa |
 | `banner.png`, `compass.png`, `thumb.jpg` | faixa do título, rosa dos ventos e miniatura |
 
 `ferramentas/` guarda o código que pinta o mapa:
 
 | Pasta | O que é |
 |---|---|
-| `lib/` | biblioteca de desenho: traço de nanquim, aquarela, vegetação, relevo, água, construções, cidade, Podridão |
+| `lib/` | biblioteca de desenho: traço de nanquim, aquarela, vegetação, relevo, água, construções, cidade, Podridão, as peças élficas de Eldarya e as de Avalon |
 | `mundo/` | o pipeline que pinta o mundo inteiro |
 | `pranchas/` | pranchas de referência da biblioteca e a faixa do título |
-| `fonte/` | campos e dados extraídos do mapa original, ponto de partida de tudo |
+| `fonte/` | campos e dados extraídos do mapa original, ponto de partida de tudo, e as ilustrações da Árvore do Mundo (`fonte/arvore/`) |
 | `saida/` | intermediários pesados (fora do git) |
 
 ## Para ver localmente
@@ -42,6 +42,7 @@ Precisa de Python 3.11 ou mais novo:
 pip install -r ferramentas/requirements.txt
 cd ferramentas/mundo
 python3 preparar.py        # campos, ruído e objetos do mundo (uns 20 s)
+python3 arvore.py          # peças, tronco e copa da Árvore do Mundo (ilustrações em fonte/arvore)
 python3 cidades.py         # cidades desenhadas à mão; imprime os blocos de cada uma
 python3 efeitos.py         # nuvens, anéis de onda, luzes, névoa, fumaça
 W_N=2 W_K=0 python3 pintar_tudo.py & W_N=2 W_K=1 python3 pintar_tudo.py; wait   # 256 blocos, ~30 min

@@ -312,3 +312,102 @@ def crater(cv, x, y, r, rng):
         cv.drawPath(path_from(sh, True), paint(C('#e8f6ff'), .35, blur=hgt * .6))
         fill(cv, sh, col, rng, r, shift=False, light=.35)
         outline(cv, sh, lw * .6, rng, over=0)
+
+
+def arena(cv, x, y, rx, ry, h, rng):
+    """arena de provas: anel oval de pedra com duas fileiras de arcos, arquibancadas descendo até a areia."""
+    lw = max(1.3, rx * .012)
+    n = 72
+    ang = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    bot = np.c_[x + np.cos(ang) * rx, y + np.sin(ang) * ry]
+    top = bot - [0, h]
+    cast(cv, [(x - rx, y), (x + rx, y)], np.array([rx * .35, ry * .12]), a=.3)
+    # parede de fora, metade da frente
+    fr = ang <= np.pi
+    face = np.vstack([bot[fr], top[fr][::-1]])
+    fill(cv, face, mix(STONE, P['warm'], .2), rng, rx)
+    cv.save(); cv.clipPath(path_from(face, True), doAntiAlias=True)
+    for row, (f0, f1) in enumerate(((.12, .48), (.56, .9))):          # duas fileiras de arcos
+        for k in range(26):
+            a = (k + .5) / 26 * np.pi
+            c, sn = np.cos(a), np.sin(a)
+            w = rx * .045 * sn ** .5
+            if w < 1.2: continue
+            px = x + c * rx; py0 = y + sn * ry
+            yb, yt = py0 - h * f0, py0 - h * f1
+            arch_ = np.vstack([[(px - w, yb)], _arc(px, yt + w, w, w * .9, 7, np.pi, 2 * np.pi), [(px + w, yb)]])
+            shade = .55 + .35 * max(0, c)
+            cv.drawPath(path_from(arch_, True), paint(mix(SHD, INK, .35), shade))
+        yy = np.c_[bot[fr][:, 0], bot[fr][:, 1] - h * (.52 if row == 0 else .95)]
+        cv.drawPath(path_from(yy, False), paint(mix(STONE, INK, .45), .7, stroke=lw * .8))
+    for xs_, a_ in ((x + rx * .25, .0), (x + rx, .3)):                 # sombra no lado leste
+        pass
+    g = skia.GradientShader.MakeLinear([skia.Point(x, 0), skia.Point(x + rx, 0)], [col4(SHD, 0).toColor(), col4(SHD, .45).toColor()])
+    pt = skia.Paint(AntiAlias=True); pt.setShader(g); cv.drawRect(skia.Rect(x, y - h - ry, x + rx * 1.05, y + ry + 2), pt)
+    cv.restore()
+    ink(cv, np.vstack([bot[fr], top[fr][::-1]]), lw * 1.3, rng, closed=True, var=.25, smooth=False)
+    # topo e arquibancadas
+    tp = path_from(top, True)
+    cv.drawPath(tp, paint(mix(STONE, P['warm'], .35)))
+    cv.save(); cv.clipPath(tp, doAntiAlias=True)
+    for t in np.linspace(.92, .58, 6):
+        ring = np.c_[x + np.cos(ang) * rx * t, y - h + np.sin(ang) * ry * t + h * (1 - t) * .55]
+        cv.drawPath(path_from(ring, True), paint(mix(STONE, P['warm'], .1) * (.9 + .1 * t)))
+        cv.drawPath(path_from(ring, True), paint(mix(STONE, INK, .5), .55, stroke=lw * .7))
+    fl = .52
+    sand = np.c_[x + np.cos(ang) * rx * fl, y - h + np.sin(ang) * ry * fl + h * (1 - fl) * .55]
+    cv.drawPath(path_from(sand, True), paint(C('#e3cf9f')))
+    cv.drawOval(skia.Rect(x - rx * .5, y - h - ry * .55 + h * .26, x + rx * .5, y - h + h * .26), paint(SHD, .25, blur=rx * .06))
+    cv.drawPath(path_from(sand, True), paint(INK, .8, stroke=lw))
+    cv.drawOval(skia.Rect(x - rx * .9, y - h - ry * 1.05, x + rx * .9, y - h + ry * .1), paint(SHD, .3, blur=rx * .1))   # sombra da parede norte
+    cv.restore()
+    ink(cv, top, lw * 1.2, rng, closed=True, var=.25, smooth=False, shade_side=False)
+    for k in range(6):                                              # mastros com flâmulas no topo
+        a = np.pi + (k + .5) / 6 * np.pi
+        px, py = x + np.cos(a) * rx * .98, y - h + np.sin(a) * ry * .98
+        stroke(cv, (px, py), (px, py - h * .45), lw * .8, rng, over=0)
+        arch.flag(cv, np.array([px, py - h * .45]), rx * .5, rng, col=[C('#b5473c'), C('#d9b24a'), C('#58698c')][k % 3])
+
+
+def guildhall(cv, x, y, s, rng):
+    """sede da guilda de aventureiros: salão comprido de dois pisos, torre do sino, brasão de espadas cruzadas e estandartes."""
+    lw = max(1.1, s * .02)
+    arch.house(cv, x + s * .2, y, s * .78, rng, roof='telha', kind='long', timber=True, smoky=True, stone_base=True)
+    tower_part(cv, x - s * .26, y + s * .01, s * .11, s * .62, rng, s * .8, lw, roof='telha', cone=True, flag_=True)
+    # brasão na fachada: escudo com duas espadas cruzadas
+    cx, cy = x + s * .15, y - s * .3
+    sh = np.array([(cx - s * .06, cy - s * .06), (cx + s * .06, cy - s * .06), (cx + s * .06, cy + s * .01), (cx, cy + s * .07), (cx - s * .06, cy + s * .01)])
+    fill(cv, sh, C('#a3473b'), rng, s, shift=False); outline(cv, sh, lw * .8, rng, over=0)
+    for d_ in (-1, 1):
+        stroke(cv, (cx - d_ * s * .05, cy + s * .05), (cx + d_ * s * .05, cy - s * .06), lw * .9, rng, over=0, color=C('#eef0f2'))
+    # estandartes pendurados
+    for k, px in enumerate((x - s * .05, x + s * .42)):
+        b = [(px - s * .03, y - s * .42), (px + s * .03, y - s * .42), (px + s * .03, y - s * .24), (px, y - s * .21), (px - s * .03, y - s * .24)]
+        fill(cv, b, [C('#58698c'), C('#d9b24a')][k], rng, s, shift=False); outline(cv, b, lw * .6, rng, over=0)
+
+
+def training_yard(cv, x, y, w, d, rng, s):
+    """campo de treino: pátio de terra cercado, bonecos de palha e alvos de tiro."""
+    lw = max(1., s * .02)
+    q = np.array([(x - w / 2, y), (x + w / 2, y), (x + w / 2 + d * .4, y - d), (x - w / 2 + d * .4, y - d)])
+    cv.drawPath(path_from(q, True), paint(mix(C('#c9ad7c'), C('#b89a6a'), .4)))
+    for k in range(int(w / 4)):
+        px, py = x + rng.uniform(-w / 2, w / 2) + rng.uniform(0, d * .4), y - rng.uniform(0, d)
+        cv.drawOval(skia.Rect(px - 3, py - 1, px + 3, py + 1), paint(mix(C('#a88a5a'), INK, .1), .4))
+    for a, b in zip(q, np.roll(q, -1, axis=0)):                     # cerca de mourões
+        n = max(2, int(np.hypot(*(b - a)) / (s * .09)))
+        for k in range(n + 1):
+            p = a + (b - a) * k / n
+            stroke(cv, p, p + [0, -s * .06], lw * .9, rng, over=0, color=mix(P['wood'], INK, .35))
+        stroke(cv, a + [0, -s * .045], b + [0, -s * .045], lw * .7, rng, over=0, color=mix(P['wood'], INK, .3))
+    for k in range(4):                                              # bonecos de palha
+        px, py = x - w * .3 + k * w * .17 + d * .25, y - d * .6
+        stroke(cv, (px, py), (px, py - s * .14), lw, rng, over=0, color=mix(P['wood'], INK, .4))
+        stroke(cv, (px - s * .045, py - s * .1), (px + s * .045, py - s * .1), lw, rng, over=0, color=mix(P['wood'], INK, .4))
+        cv.drawCircle(px, py - s * .16, s * .025, paint(C('#d9c08a'))); cv.drawCircle(px, py - s * .16, s * .025, paint(INK, .8, stroke=lw * .6))
+    for k in range(2):                                              # alvos
+        px, py = x + w * .3 + k * w * .12 + d * .3, y - d * .45
+        stroke(cv, (px, py), (px, py - s * .07), lw * .8, rng, over=0)
+        for r_, c_ in ((.05, '#eef0f2'), (.035, '#b5473c'), (.018, '#eef0f2'), (.008, '#b5473c')):
+            cv.drawOval(skia.Rect(px - s * r_, py - s * .1 - s * r_, px + s * r_, py - s * .1 + s * r_), paint(C(c_)))
+        cv.drawOval(skia.Rect(px - s * .05, py - s * .15, px + s * .05, py - s * .05), paint(INK, .8, stroke=lw * .6))

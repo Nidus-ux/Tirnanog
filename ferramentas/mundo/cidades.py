@@ -2,7 +2,9 @@
 - Velha Pulchritus: cidade portuária murada, com a cidade velha em ruínas do outro lado do rio;
 - Kálamos: vila de rio a sudoeste de Grande Arkadia;
 - Antiga Capital das Estrelas: as ruínas da grande cidade arrasada, com a mana de morte em volta;
-- Vilarejo da Constelação de Draco: povoado cujas casas e vielas desenham Draco (com o cinturão de Órion no corpo), que acende à noite.
+- Vilarejo da Constelação de Draco: povoado cujas casas e vielas desenham Draco (com o cinturão de Órion no corpo), que acende à noite;
+- Cidade Aventureira de Roma: o polo dos aventureiros, com a sede da guilda, a arena de provas e o acampamento das companhias;
+- Grande Eldarya: a cidade feérica das quatro cortes, em volta do tronco da Árvore do Mundo, até o rio.
 
 Lê o que preparar.py gerou (fields_base.npz, objects_base.pkl), tira a vegetação e os objetos que
 ficavam no lugar das cidades, acrescenta muralhas, ruas, casas, pontes etc., e grava fields.npz e
@@ -12,11 +14,12 @@ import sys, json, math, pickle, zlib
 from pathlib import Path
 import numpy as np
 from scipy import ndimage as ndi
+from PIL import Image
 from scipy.spatial import cKDTree
 from matplotlib.path import Path as MPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from caminhos import SAIDA, SITE  # noqa: E402
+from caminhos import SAIDA, SITE, FONTE  # noqa: E402
 
 WD = str(SAIDA)
 F = dict(np.load(f'{WD}/fields_base.npz'))
@@ -96,7 +99,7 @@ def dpoly(p, line):
 
 
 # ---------------- rios a leste da cidade ----------------
-# o riacho que atravessa a cidade nascia do nada; agora sai do rio grande, como um braço dele
+# o riacho que atravessa a cidade sai do rio grande, como um braço dele
 yy_, xx_ = np.mgrid[1225:1300, 355:425]
 box = (slice(1225, 1300), slice(355, 425))
 thin = np.argwhere((F['vNew'][box] < .3) & (xx_ > 380) & (yy_ > 1276))
@@ -109,7 +112,7 @@ pts_ = np.c_[xx_.ravel() + .5, yy_.ravel() + .5]
 dch = dpoly(pts_, chan).reshape(xx_.shape)
 F['vNew'][box] = np.minimum(F['vNew'][box], dch - 1.3)
 F['wNew'][box] = np.where(dch < 4, np.maximum(F['wNew'][box], 1.4), F['wNew'][box])
-# o rio largo nascia rombudo colado na estrada; agora nasce de uma lagoa ao sul dela
+# o rio largo nasce de uma lagoa ao sul da estrada
 sh = np.array([381., 1258.]); dirv = np.array([9., 4.]) / np.hypot(9, 4)
 along = (xx_ + .5 - sh[0]) * dirv[0] + (yy_ + .5 - sh[1]) * dirv[1]
 near = np.hypot(xx_ + .5 - sh[0], yy_ + .5 - sh[1]) < 30
@@ -718,19 +721,647 @@ dFf = np.full((WW, WW), 999., np.float32); dFf[1540:1700, 1780:2010] = dF
 for a, b, c in FSP: SPOTS.append((a, b, c))
 ROADS = ROADS + FST
 
+# =====================================================================================
+# Cidade Aventureira de Roma: o polo dos aventureiros do continente. Cresce para leste,
+# longe das Ruínas de Devon, até o rio; muralha com cinco portões, praça da guilda,
+# a arena de provas, campo de treino, capela, porto no litoral sul e, do outro lado
+# do rio, o acampamento das companhias de mercenários.
+# =====================================================================================
+rr = np.random.default_rng(101)
+NEW_R0 = len(NEW)
+rbank = []
+for y in np.arange(1512, 1601, 4.):
+    row = F['riv'][int(y), 540:620]; xs = np.nonzero(row < 0)[0]
+    if len(xs): rbank.append((540 + xs[0] - 3.5, y))
+rbank = np.array(rbank); rbank[:, 0] = ndi.gaussian_filter1d(rbank[:, 0], 1.2, mode='nearest')
+rcoast = []
+for x in np.arange(rbank[-1][0] - 4, 500, -5.):
+    col = F['coast'][1580:1640, int(x)]; ys = np.nonzero(col < 2.5)[0]
+    rcoast.append((x, min(1580 + ys[0] - 1.0, 1613.) if len(ys) else 1613.))
+RWALL = np.vstack([[(470, 1613.5), (440, 1610), (420, 1598), (414, 1572), (415, 1546), (428, 1524), (452, 1515), (480, 1512), (510, 1510.5), (rbank[0][0], 1511)],
+                   rbank, rcoast, [(470, 1613.5)]])
+rpoly = MPath(RWALL)
+yy_, xx_ = np.mgrid[1500:1625, 405:600]
+RIN = np.zeros((WW, WW), bool)
+RIN[1500:1625, 405:600] = rpoly.contains_points(np.c_[xx_.ravel() + .5, yy_.ravel() + .5]).reshape(xx_.shape) & (F['coast'][1500:1625, 405:600] > 0) & (F['riv'][1500:1625, 405:600] > 0)
+dR = ndi.distance_transform_edt(~RIN[1440:1700, 360:680]).astype(np.float32)
+dRf = np.full((WW, WW), 999., np.float32); dRf[1440:1700, 360:680] = dR
+ie = int(np.argmin(np.abs(rbank[:, 1] - 1538)))   # portão leste de frente para a ponte
+RG = {'O': (414.3, 1566.), 'NO': (428., 1524.), 'N': (480., 1512.), 'L': tuple(rbank[ie]), 'S': tuple(rcoast[len(rcoast) // 3])}
+RP = np.array([462., 1572.])                       # praça da guilda
+RA = np.array([516., 1571.]); RARX, RARY = 15., 10.   # arena
+RSTREETS = [np.array(s, float) for s in [
+    [RG['O'], (432, 1569), (453, 1571)],
+    [RP + (9, -2), (490, 1556), (515, 1550), (540, 1542), RG['L']],
+    [RG['N'], (486, 1532), (486, 1554), RP + (7, -4)],
+    [RG['NO'], (438, 1544), (446, 1562), RP + (-7, -4)],
+    [RP + (2, 6), (470, 1590), (492, 1601), (520, 1603), RG['S']],
+    [(490, 1556), (496, 1578), (492, 1601)],
+    [(540, 1542), (545, 1566), (543, 1588), (520, 1603)],
+    [RG['O'], (424, 1590), (450, 1600), (470, 1590)],
+]]
+for s in RSTREETS:
+    add('street', s[:, 0].mean(), s[:, 1].mean(), (s[:, 0].min() - 3, s[:, 1].min() - 3, s[:, 0].max() + 3, s[:, 1].max() + 3), pts=s.tolist(), flat=True, w=4.)
+wall_line(RWALL, skip=list(RG.values()), tower_every=22)
+for g in RG.values():
+    add('gate', g[0], g[1] + .4, (g[0] - 7, g[1] - 9, g[0] + 7, g[1] + 2), s=S_WALL * 1.15)
+# marcos
+RRES = []
+add('plaza', RP[0], RP[1], (RP[0] - 11, RP[1] - 8, RP[0] + 11, RP[1] + 8), rx=9.5, ry=6.2, flat=True); RRES.append((RP[0], RP[1], 10, 8, 7))
+add('well', RP[0], RP[1] + 1, (RP[0] - 5, RP[1] - 6, RP[0] + 5, RP[1] + 3), s=5.5)
+for k, (dx, dy) in enumerate([(-6, -2), (5.5, -2.5), (-4, 3), (4.5, 3)]):
+    add('stall', RP[0] + dx, RP[1] + dy, (RP[0] + dx - 4, RP[1] + dy - 5, RP[0] + dx + 4, RP[1] + dy + 2), s=3.8, col=['#a3473b', '#58698c', '#d9b24a', '#5f9c8c'][k])
+add('guildhall', 467, 1562, (467 - 9, 1562 - 18, 467 + 14, 1562 + 2), s=17); RRES.append((469, 1562, 11, 16, 2))
+add('arena', RA[0], RA[1], (RA[0] - RARX - 2, RA[1] - RARY - 8, RA[0] + RARX + 2, RA[1] + RARY + 2), rx=RARX, ry=RARY, h=4.5); RRES.append((RA[0], RA[1], RARX + 3, RARY + 8, RARY + 2))
+add('training', 432, 1584, (432 - 9, 1584 - 9, 432 + 13, 1584 + 2), w=15., d=8.); RRES.append((436, 1584, 10, 9, 2))
+add('chapel', 530, 1590, (530 - 9, 1590 - 22, 530 + 12, 1590 + 3), s=15); RRES.append((531, 1590, 8, 14, 3))
+add('tower', 500, 1527, (500 - 6, 1527 - 24, 500 + 7, 1527 + 3), s=15, roof='telha', crenel=True); RRES.append((500, 1527, 4, 6, 3))
+# porto no litoral sul, de fora da muralha
+rq = np.array([(x, y + 2.2) for x, y in rcoast if x < rbank[-1][0] - 6 and at('coast', x, y + 3.5)[0] < .5])   # só onde a muralha encosta no mar
+add('quay', rq[:, 0].mean(), rq[:, 1].mean(), (rq[:, 0].min() - 4, rq[:, 1].min() - 4, rq[:, 0].max() + 4, rq[:, 1].max() + 4), pts=rq.tolist(), flat=True, w=2.0)
+for k in range(1, len(rq) - 1, 3):
+    x, y = rq[k]
+    add('pier', x, y + .8, (x - 16, y - 4, x + 16, y + 18), ang=float(np.pi / 2 + rr.normal(0, .06)), flat=True, L=9 + 3 * (k % 2), boat=bool(k % 2))
+# acampamento das companhias, do outro lado do rio, dos dois lados da trilha que sai da ponte
+rtrail = next(np.array(o['pts']) for o in OBJ if o['k'] == 'trail' and passes(o, (572, 1534)))
+rtrail = rtrail[(rtrail[:, 0] > 566) & (rtrail[:, 0] < 625) & (np.abs(rtrail[:, 1] - 1530) < 25)]
+RSP = []
+for k in range(400):
+    x, y = rr.uniform(592, 616), rr.uniform(1500, 1536)
+    if at('riv', x, y)[0] < 3 or at('coast', x, y)[0] < 3 or dpoly(np.array([[x, y], [x, y - 4]]), rtrail).min() < 3: continue
+    if any((x - a) ** 2 + ((y - b) * 1.3) ** 2 < (c + 3.4) ** 2 for a, b, c in RSP): continue
+    add('tent', x, y, (x - 6, y - 7, x + 6, y + 1), s=float(rr.uniform(5.5, 7)), col=str(rr.choice(['#d8c8a8', '#b5473c', '#58698c', '#d9b24a', '#e8dfc8'])))
+    RSP.append((x, y, 2.8))
+    if len(RSP) >= 14: break
+
+
+def rfree(x, y, r):
+    return all((x - a) ** 2 + ((y - b) * 1.25) ** 2 > (r + c) ** 2 for a, b, c in RSP)
+
+
+def rres(x, y, s):
+    return any(cx - rx - s * .7 < x < cx + rx + s * .3 and cy - up < y < cy + dn + s * .2 for (cx, cy, rx, up, dn) in RRES)
+
+
+def r_ok(x, y, s):
+    foot = np.array([(x - s * .35, y), (x + s * .75, y), (x + s * .75, y - s * .35), (x - s * .35, y - s * .35)])
+    if not RIN[np.clip(foot[:, 1].astype(int), 0, WW - 1), np.clip(foot[:, 0].astype(int), 0, WW - 1)].all(): return False
+    if (at('coast', foot[:, 0], foot[:, 1]) < 2).any() or (at('riv', foot[:, 0], foot[:, 1]) < 2).any(): return False
+    if dpoly(foot, RWALL).min() < 2.4: return False
+    if min(dpoly(foot, s_).min() for s_ in RSTREETS) < 2.4: return False
+    return not rres(x, y, s)
+
+
+nr_ = 0
+for row, y in enumerate(np.arange(1514, 1614, 3.6)):
+    for x in np.arange(412 + (row % 2) * 2.7, 592, 5.4):
+        xx, yy = x + rr.normal(0, .9), y + rr.normal(0, .6)
+        s = rr.uniform(4.4, 6.0)
+        if not rfree(xx, yy, s * .4) or not r_ok(xx, yy, s): continue
+        core_ = np.hypot((xx - RP[0]) / 45, (yy - RP[1]) / 30) < 1
+        kind = str(rr.choice(['sobrado', 'sobrado', 'gable', 'long'] if core_ else ['gable', 'long', 'sobrado']))
+        roof = str(rr.choice(['telha'] * 6 + ['ardósia'] * 3 + ['palha']))
+        RSP.append((xx, yy, s * .4)); nr_ += 1
+        add('house', xx, yy, (xx - s * .6, yy - s * 1.6, xx + s * 1.1, yy + s * .2), s=s * (1.12 if kind == 'sobrado' else 1), roof=roof, kind=kind,
+            timber=bool(rr.random() < .35), city=True)
+for k in range(6000):
+    xx, yy = rr.uniform(412, 592), rr.uniform(1514, 1614)
+    if not RIN[int(yy), int(xx)]: continue
+    s = rr.uniform(3.9, 5.0)
+    if not rfree(xx, yy, s * .4) or not r_ok(xx, yy, s): continue
+    RSP.append((xx, yy, s * .4)); nr_ += 1
+    add('house', xx, yy, (xx - s * .6, yy - s * 1.6, xx + s * 1.1, yy + s * .2), s=s, roof=str(rr.choice(['telha', 'telha', 'ardósia', 'palha'])),
+        kind=str(rr.choice(['gable', 'long', 'sobrado'])), timber=bool(rr.random() < .35), city=True)
+NEW_R1 = len(NEW)
+print('Roma: casas', nr_)
+for a, b, c in RSP: SPOTS.append((a, b, c))
+ROADS = ROADS + RSTREETS + [rtrail]   # a trilha leste também abre a mata
+
+# =====================================================================================
+# Grande Eldarya: a cidade feérica em volta da Árvore do Mundo, dentro da volta do rio.
+# O tronco e as raízes ficam no chão; a copa, enorme, é posta por cima no visualizador.
+# Quatro cortes em quadrantes: Inverno (noroeste) e Outono (sudoeste) do lado Unseelie, a
+# oeste; Primavera (sudeste) e Verão (nordeste) do lado Seelie, a leste. A divisa entre os
+# dois lados é a avenida norte-sul, marcada por menires de runas. O chão e a mata de cada
+# quadrante tomam a cor da estação.
+# A cidade vai até o rio: anel em volta do tronco, dois anéis largos e uma rua em diagonal por
+# corte; casas-torre e casas de cúpula de folhas de frente para as ruas, jardins, canteiros e
+# árvores entre elas, um marco por corte (lago congelado, praça do sol, nascente de lírios,
+# pomar) e casas nas árvores na mata em volta.
+# =====================================================================================
+rl = np.random.default_rng(103)
+NEW_L0 = len(NEW)
+LT = np.array([1350., 1072.])                     # base do tronco
+LC, LRX, LRY = LT + (6, 0), 112., 68.             # a cidade: uma elipse que vai até o rio dos três lados
+JY0, JY1, JX0, JX1 = 930, 1220, 1200, 1540        # janela de trabalho em volta dela
+yy_, xx_ = np.mgrid[JY0:JY1, JX0:JX1]
+_el = (((xx_ + .5 - LC[0]) / LRX) ** 2 + ((yy_ + .5 - LC[1]) / LRY) ** 2 < 1) & (F['riv'][JY0:JY1, JX0:JX1] > 2.2)
+_lb, _ = ndi.label(_el)
+LIN = np.zeros((WW, WW), bool)
+LIN[JY0:JY1, JX0:JX1] = _lb == _lb[int(LT[1]) - JY0, int(LT[0]) - JX0]     # só a margem do tronco; a outra fica de fora
+dL = ndi.distance_transform_edt(~LIN[880:1280, 1160:1580]).astype(np.float32)
+dLf = np.full((WW, WW), 999., np.float32); dLf[880:1280, 1160:1580] = dL
+# campos das estações: e (leste +, oeste -) e n (norte +, sul -), já multiplicados pela força
+str_ = np.clip(1 - (np.hypot((xx_ + .5 - LC[0]) / (LRX + 30), (yy_ + .5 - LC[1]) / (LRY + 25)) - .75) / .25, 0, 1)
+fe = np.zeros((WW, WW), np.float32); fn = np.zeros((WW, WW), np.float32)
+fe[JY0:JY1, JX0:JX1] = np.clip((xx_ + .5 - LT[0]) / 18, -1, 1) * str_
+fn[JY0:JY1, JX0:JX1] = np.clip((LT[1] - yy_ - .5) / 12, -1, 1) * str_
+F['fey_e'] = fe; F['fey_n'] = fn
+GS = 4                                            # px por unidade das grades de distância (raízes, galhos, ruas)
+
+
+def grade_dist(linhas):
+    """distância (em unidades) de cada ponto da janela até a linha mais próxima."""
+    m = np.zeros(((JY1 - JY0) * GS, (JX1 - JX0) * GS), bool)
+    for L in linhas:
+        L = np.asarray(L, float)
+        for a, b in zip(L[:-1], L[1:]):
+            t = np.linspace(0, 1, max(2, int(np.hypot(*(b - a)) * GS * 2)))[:, None]; q = ((a + t * (b - a)) - (JX0, JY0)) * GS
+            q = q.astype(int); ok = (q[:, 0] >= 0) & (q[:, 1] >= 0) & (q[:, 0] < m.shape[1]) & (q[:, 1] < m.shape[0]); m[q[ok, 1], q[ok, 0]] = True
+    return ndi.distance_transform_edt(~m).astype(np.float32) / GS
+
+
+def em_grade(G, x, y):
+    x = np.atleast_1d(np.asarray(x, float)); y = np.atleast_1d(np.asarray(y, float))
+    return ndi.map_coordinates(G, [(y - JY0) * GS, (x - JX0) * GS], order=1, mode='nearest')
+
+
+def court_at(x, y):
+    e = x - LT[0]; n = LT[1] - y
+    return ('verao' if n > 0 else 'primavera') if e > 0 else ('inverno' if n > 0 else 'outono')
+
+
+# tronco, raízes e galhos: uma peça ilustrada só (fonte/arvore/pecas/tronco.png, montada por mundo/arvore.py).
+# O tronco tem 72 unidades de largura; os galhos sobem ~120 unidades e somem na névoa.
+TW = 72.
+_tr = json.load(open(FONTE / 'arvore' / 'pecas' / 'tronco.json'))             # gravado por arvore.py
+_k = TW / _tr['escala_px']; _sz = Image.open(FONTE / 'arvore' / 'pecas' / 'tronco.png').size
+add('worldtrunk', LT[0], LT[1], (LT[0] - _tr['pe'][0] * _k, LT[1] - _tr['pe'][1] * _k, LT[0] + (_sz[0] - _tr['pe'][0]) * _k, LT[1] + (_sz[1] - _tr['pe'][1]) * _k), w=TW)
+# a linha central de cada raiz e do trecho firme de cada galho vem de raizes.json, para as casas e os cogumelos
+# saberem onde elas estão.
+_rz = json.load(open(FONTE / 'arvore' / 'pecas' / 'raizes.json'))
+RAIZ_LINHAS = [LT + np.array(r) * (TW / _rz['escala_px']) for r in _rz['raizes'].values()]
+GALHO_LINHAS = [LT + np.array(r) * (TW / _rz['escala_px']) for r in _rz['galhos'].values()]
+PONTAS_RAIZ = [r[-1] - LT for r in RAIZ_LINHAS]
+
+
+D_RAIZ, D_GALHO = grade_dist(RAIZ_LINHAS), grade_dist(GALHO_LINHAS)
+
+
+def sob_raizes(x, y, folga=0.):
+    """dentro do pé do tronco ou perto demais de uma raiz ou de um galho (até ~3 unidades de meia largura)."""
+    dx, dy = x - LT[0], y - LT[1] - 3
+    if dy > -10 and (dx / (40 + folga)) ** 2 + (dy / (14 + folga)) ** 2 < 1: return True
+    return em_grade(D_RAIZ, x, y)[0] < 3.6 + folga or em_grade(D_GALHO, x, y)[0] < 4.5 + folga
+
+
+# anel em volta do tronco e as quatro avenidas das cortes
+ring = np.array([LT + (np.cos(a) * 46, np.sin(a) * 17 + 3) for a in np.linspace(0, 2 * np.pi, 49)])
+LST = [ring]
+bN, angN, bN1, bN2 = crossing(LT + (0, -50), LT + (0, -75)); bridge_at(*bN, angN)
+bS_, angS_, bSa, bSb = crossing(LT + (0, 70), LT + (0, 100)); bridge_at(*bS_, angS_)
+bW, angW, bWa, bWb = crossing(LT + (-60, 0), LT + (-90, 0)); bridge_at(*bW, angW)
+nN = bN1 if bN1[1] > bN2[1] else bN2
+nS = bSa if bSa[1] < bSb[1] else bSb
+nW = bWa if bWa[0] > bWb[0] else bWb
+LST += [np.array([LT + (0, -14), (LT[0] + 1, (LT[1] - 14 + nN[1]) / 2), nN]),
+        np.array([LT + (0, 20), (LT[0] - 1, (LT[1] + 20 + nS[1]) / 2), nS]),
+        np.array([LT + (-46, 3), ((LT[0] - 46 + nW[0]) / 2, LT[1] + 2), nW]),
+        np.array([LT + (46, 3), (LT[0] + 62, LT[1] + 2), (LT[0] + 82, LT[1] - 2)])]
+for s in LST:
+    add('street', s[:, 0].mean(), s[:, 1].mean(), (s[:, 0].min() - 3, s[:, 1].min() - 3, s[:, 0].max() + 3, s[:, 1].max() + 3), pts=s.tolist(), flat=True, w=3.6)
+LSP = []
+LFEY = [[float(LT[0]), float(LT[1] - 3), 'porta', 2]]
+# pedras de runa na divisa Seelie / Unseelie (avenidas norte e sul) e nos portões
+for s in LST[1:3]:
+    L_ = np.hypot(*(s[-1] - s[0])); n_ = int(L_ / 9)
+    for k in range(1, n_):
+        p = s[0] + (s[-1] - s[0]) * k / n_
+        for sd in (-1, 1):
+            q = p + (sd * 3.6, 0)
+            if at('riv', *q)[0] > 2.5 and not (abs(q[0] - LT[0]) < 40 and LT[1] - 68 < q[1] < LT[1] + 8) and not sob_raizes(*q, 2):
+                add('runa', q[0], q[1], (q[0] - 3, q[1] - 6, q[0] + 3, q[1] + 1), s=6., peca='runa_alta' if k % 2 else 'runa_pequena')
+                LSP.append((q[0], q[1], 1.5)); LFEY.append([round(float(q[0]), 1), round(float(q[1] - 3), 1), 'runa', 1])
+for g in (LST[4][-1], nW):
+    for sd in (-1, 1):
+        q = g + (0, sd * 4.5)
+        add('runa', q[0], q[1], (q[0] - 3, q[1] - 7, q[0] + 3, q[1] + 1), s=7.5, peca='runa_alta')
+        LSP.append((q[0], q[1], 1.5)); LFEY.append([round(float(q[0]), 1), round(float(q[1] - 4), 1), 'runa', 1])
+# lanternas pela frente do anel e cogumelos que brilham na ponta das raízes
+for k, gd in enumerate((18, 52, 90, 128, 162)):
+    a = np.radians(gd); q = LT + (np.cos(a) * 72, np.sin(a) * 27 + 3)
+    if at('riv', *q)[0] < 2.5: continue
+    add('lanterna', q[0], q[1], (q[0] - 3, q[1] - 8, q[0] + 3, q[1] + 1), s=6., peca='lanterna_a' if k % 2 else 'lanterna_b')
+    LSP.append((q[0], q[1], 1.6)); LFEY.append([round(float(q[0] - 1), 1), round(float(q[1] - 2.2), 1), 'lanterna', 1])
+for k, (dx, dy) in enumerate(PONTAS_RAIZ):
+    q = LT + (dx + (2 if dx < 0 else -2), dy + 2.5)
+    if at('riv', *q)[0] < 2.5: continue
+    nome = 'cogumelo_azul' if k % 2 else 'cogumelo_lilas'
+    add('cogumelo', q[0], q[1], (q[0] - 3, q[1] - 5, q[0] + 3, q[1] + 1), s=3.6, peca=nome)
+    LSP.append((q[0], q[1], 2)); LFEY.append([round(float(q[0]), 1), round(float(q[1] - 2), 1), 'cog_azul' if k % 2 else 'cog_lilas', 1])
+TINT_COURT = {'inverno': ['gelo', 'gelo', 'clara'], 'verao': ['verão', 'verão', 'clara'], 'primavera': ['florida', 'florida', 'clara'], 'outono': ['outono', 'ferrugem', 'outono']}
+# palácios das quatro cortes, com estandarte Seelie (dourado) ou Unseelie (violeta), e o jardim de cada um na frente
+PAL = {'inverno': LT + (-60, -30), 'verao': LT + (60, -30), 'outono': LT + (-54, 34), 'primavera': LT + (54, 34)}
+for court, p in PAL.items():
+    seelie = court in ('verao', 'primavera')
+    add('elfpalace', p[0], p[1], (p[0] - 20, p[1] - 38, p[0] + 20, p[1] + 4), s=30., court=court, banner='#f2d36b' if seelie else '#4b3a6e')
+    LSP.append((p[0], p[1] - 4, 16)); LFEY.append([float(p[0]), float(p[1] - 15), court, 3])
+    q = p + (0, 10.5)
+    add('jardim', q[0], q[1], (q[0] - 13, q[1] - 4, q[0] + 13, q[1] + 4), w=24., d=7., court=court, flat=True)
+    LSP.append((q[0] - 7, q[1], 5)); LSP.append((q[0] + 7, q[1], 5)); LSP.append((q[0], q[1], 5))
+
+# ruas de dentro: dois anéis largos em volta do anel do tronco e quatro ruas em diagonal, uma por corte.
+# Uma rua para no rio; num riacho estreito ganha uma pontezinha de madeira.
+
+
+def atras_do_tronco(x, y): return abs(x - LT[0]) < 44 and LT[1] - 75 < y < LT[1] - 6
+
+
+def trechos(pts, seco=3.):
+    ok = np.array([LIN[int(y), int(x)] and at('riv', x, y)[0] > seco and not atras_do_tronco(x, y) and not sob_raizes(x, y, 1.5) for x, y in pts])
+    runs, cur, gap = [], [], []
+    for p_, o_ in zip(pts, ok):
+        if o_:
+            if gap and cur:
+                gp = np.array(gap); rv = at('riv', gp[:, 0], gp[:, 1])
+                inside = all(((x - LC[0]) / LRX) ** 2 + ((y - LC[1]) / LRY) ** 2 < 1.05 for x, y in gp)
+                if len(gap) <= 9 and rv.min() < 1 and inside and not any(atras_do_tronco(x, y) for x, y in gp):
+                    i = int(np.argmin(rv)); d_ = gp[min(i + 1, len(gp) - 1)] - gp[max(i - 1, 0)]
+                    bridge_at(*gp[i], math.atan2(d_[1], d_[0]) + math.pi / 2, main=0); cur += gap
+                else:
+                    runs.append(cur); cur = []
+            gap = []; cur.append(p_)
+        elif cur:
+            gap.append(p_)
+    runs.append(cur)
+    return [np.array(r) for r in runs if len(r) >= 8]
+
+
+LANES = []
+for cx_, cy_, rx_, ry_ in ((LT[0], LT[1] + 4, 76, 36), (LT[0] + 4, LT[1] + 2, 104, 60)):
+    a_ = np.linspace(0, 2 * np.pi, 361)
+    LANES += trechos(np.c_[cx_ + np.cos(a_) * rx_, cy_ + np.sin(a_) * ry_])
+for gd, sg in ((35, 1), (145, -1), (215, 1), (325, -1)):
+    t_ = np.linspace(0, 1, 70); a_ = np.radians(gd + sg * 12 * t_)
+    LANES += trechos(np.c_[LT[0] + np.cos(a_) * (46 + 62 * t_), LT[1] + 3 + np.sin(a_) * (17 + 47 * t_)])
+for s in LANES:
+    s = s[::2] if len(s) > 20 else s
+    add('street', s[:, 0].mean(), s[:, 1].mean(), (s[:, 0].min() - 3, s[:, 1].min() - 3, s[:, 0].max() + 3, s[:, 1].max() + 3), pts=s.tolist(), flat=True, w=2.4)
+LST += LANES
+D_RUA = grade_dist(LST)
+
+# marcos de cada corte
+# Primavera: a nascente do riacho vira um laguinho de lírios com um arco florido
+_w = np.argwhere((F['riv'][1080:1115, 1405:1450] < 0))
+_h = _w[np.argmax(_w[:, 1] - _w[:, 0] * .3)] + (1080, 1405)                     # a ponta do riacho, a nordeste
+NASC = np.array([_h[1] + 2., _h[0] - 1.])
+add('lago', NASC[0], NASC[1], (NASC[0] - 8, NASC[1] - 5, NASC[0] + 8, NASC[1] + 5), rx=6.5, ry=3.8, tipo='nascente', flat=True)
+LSP.append((NASC[0], NASC[1], 9))
+q = NASC + (5.5, -3.2); add('arco', q[0], q[1], (q[0] - 3, q[1] - 7, q[0] + 3, q[1] + 1), s=7., court='primavera'); LSP.append((q[0], q[1], 2.5))
+LFEY.append([round(float(NASC[0]), 1), round(float(NASC[1]), 1), 'primavera', 2])
+# Inverno: lago congelado com cristais de gelo, no canto noroeste
+GELO = np.array([1279., 1024.])
+add('lago', GELO[0], GELO[1], (GELO[0] - 10, GELO[1] - 6, GELO[0] + 10, GELO[1] + 6), rx=8., ry=4.4, tipo='gelo', flat=True)
+LSP.append((GELO[0], GELO[1], 10))
+for dx, dy, sz in ((-10.5, -1, 6.5), (9.5, -3, 5.5), (4, 4.5, 4.5)):
+    q = GELO + (dx, dy); add('cristal', q[0], q[1], (q[0] - 3, q[1] - 6, q[0] + 3, q[1] + 1), s=sz); LSP.append((q[0], q[1], 2.5))
+    LFEY.append([round(float(q[0]), 1), round(float(q[1] - 2), 1), 'inverno', 1])
+# Verão: praça do sol no fim da avenida leste
+SOL = LST[4][-1] + (14, -2)
+add('praca_sol', SOL[0], SOL[1], (SOL[0] - 10, SOL[1] - 6, SOL[0] + 10, SOL[1] + 6), rx=9., ry=5., flat=True)
+LSP.append((SOL[0], SOL[1], 10)); LFEY.append([round(float(SOL[0]), 1), round(float(SOL[1]), 1), 'verao', 2])
+# Outono: pomar de macieiras ruivas a sudoeste
+POM = np.array([1318., 1128.])                          # entre os dois anéis de fora
+add('pomar', POM[0], POM[1], (POM[0] - 15, POM[1] - 15, POM[0] + 15, POM[1] + 2), w=26., d=11.)
+LSP.append((POM[0] - 7, POM[1] - 5, 8)); LSP.append((POM[0] + 7, POM[1] - 5, 8))
+
+LSPa = [np.array(LSP, float)]
+
+
+def l_ok(x, y, s, longe=2.6):
+    foot = np.array([(x - s * .22, y), (x + s * .3, y), (x + s * .3, y - s * .15), (x - s * .22, y - s * .15)])
+    if not LIN[np.clip(foot[:, 1].astype(int), 0, WW - 1), np.clip(foot[:, 0].astype(int), 0, WW - 1)].all(): return False
+    if (at('riv', foot[:, 0], foot[:, 1]) < 2.2).any(): return False
+    if em_grade(D_RUA, foot[:, 0], foot[:, 1]).min() < longe: return False
+    if sob_raizes(x, y, 3) or sob_raizes(x + s * .3, y, 3): return False
+    if atras_do_tronco(x, y + 5): return False                                   # pé do tronco e o que fica atrás dele
+    if ((x - LT[0]) / 50) ** 2 + ((y - LT[1] - 3) / 21) ** 2 < 1: return False      # praça do anel, em volta do tronco
+    A = LSPa[0]
+    return bool(((x - A[:, 0]) ** 2 + ((y - A[:, 1]) * 1.25) ** 2 > (s * .26 + A[:, 2]) ** 2).all())
+
+
+def ocupa(x, y, r):
+    LSP.append((x, y, r)); LSPa[0] = np.vstack([LSPa[0], [x, y, r]])
+
+
+nl = 0
+
+
+def casa(x, y, s):
+    global nl
+    c_ = court_at(x, y)
+    if rl.random() < .38:
+        add('elfcottage', x, y, (x - s * .32, y - s * .52, x + s * .34, y + s * .05), s=float(s), court=c_)
+    else:
+        add('elfhouse', x, y, (x - s * .25, y - s * .9, x + s * .35, y + s * .05), s=float(s), court=c_)
+    ocupa(x, y, s * .2); nl += 1
+    if nl % 3 == 0: LFEY.append([round(float(x), 1), round(float(y - s * .25), 1), c_, 1])
+
+
+# jardins redondos, dois por corte, antes das casas
+nj = {c: 0 for c in PAL}
+for k in range(4000):
+    a = rl.uniform(0, 2 * np.pi); r_ = np.sqrt(rl.uniform(.15, .9))
+    x, y = LC[0] + np.cos(a) * LRX * r_, LC[1] + np.sin(a) * LRY * r_; c_ = court_at(x, y)
+    if nj[c_] >= 2: continue
+    w_ = rl.uniform(11, 14); d_ = w_ * .52
+    cant = [(x - w_ / 2, y), (x + w_ / 2, y), (x, y - d_ / 2), (x, y + d_ / 2), (x, y)]
+    if all(LIN[int(b), int(a_)] and at('riv', a_, b)[0] > 2.5 for a_, b in cant) and em_grade(D_RUA, *np.array(cant).T).min() > 2.4 \
+            and not any(sob_raizes(a_, b, 2) for a_, b in cant) and not atras_do_tronco(x, y) and l_ok(x, y + d_ / 2, w_ * 1.6, longe=1.8):
+        add('jardim', x, y, (x - w_ / 2 - 1, y - d_ / 2 - 1, x + w_ / 2 + 1, y + d_ / 2 + 1), w=float(w_), d=float(d_), court=c_, flat=True, oval=True)
+        ocupa(x - w_ * .25, y, w_ * .3); ocupa(x + w_ * .25, y, w_ * .3); nj[c_] += 1
+# casas: primeiro de frente para as ruas, dos dois lados; depois o miolo das quadras
+for L in LST:
+    L = np.asarray(L, float); sL = np.r_[0, np.cumsum(np.hypot(*np.diff(L, axis=0).T))]
+    pos = rl.uniform(2, 6)
+    while pos < sL[-1]:
+        k = min(int(np.searchsorted(sL, pos)), len(L) - 2); tg = L[k + 1] - L[k]; tg = tg / max(np.hypot(*tg), 1e-6); nv = np.array([-tg[1], tg[0]])
+        for sd in (-1, 1):
+            s_ = rl.uniform(8.5, 11)
+            q = L[k] + nv * sd * rl.uniform(4.3, 5.2) + tg * rl.uniform(-1, 1) + (0, 1.2 if sd * nv[1] > 0 else 0)
+            if l_ok(q[0], q[1], s_): casa(q[0], q[1], s_)
+        pos += rl.uniform(6, 8)
+print('Eldarya: casas na frente das ruas', nl)
+# árvores da cor da corte entre as casas
+na = 0
+for k in range(8000):
+    if na >= 34: break
+    a = rl.uniform(0, 2 * np.pi); r_ = np.sqrt(rl.uniform(.1, 1))
+    x, y = LC[0] + np.cos(a) * LRX * r_, LC[1] + np.sin(a) * LRY * r_
+    r0 = rl.uniform(2.6, 3.6)
+    if l_ok(x, y, r0 * 3.2, longe=2.):
+        c_ = court_at(x, y)
+        add('tree', x, y, (x - r0 * 1.4, y - r0 * 2.6, x + r0 * 1.4, y + r0 * .4), r=float(r0), tint=TINT_COURT[c_][int(rl.integers(3))], edge=True, trunk=True)
+        ocupa(x, y, r0 * .8); na += 1
+for k in range(60000):
+    if nl >= 300: break
+    a = rl.uniform(0, 2 * np.pi); r_ = np.sqrt(rl.uniform(.06, 1))
+    x, y = LC[0] + np.cos(a) * LRX * r_, LC[1] + np.sin(a) * LRY * r_
+    s_ = rl.uniform(8.5, 11.5)
+    if l_ok(x, y, s_): casa(x, y, s_)
+nc = 0
+for k in range(6000):
+    if nc >= 34: break
+    L = LST[1 + rl.integers(len(LST) - 1)]; L = np.asarray(L, float); i = rl.integers(len(L) - 1)
+    tg = L[i + 1] - L[i]; tg = tg / max(np.hypot(*tg), 1e-6); nv = np.array([-tg[1], tg[0]])
+    q = L[i] + nv * rl.choice([-1, 1]) * 3.4
+    if l_ok(q[0], q[1], 4, longe=2.):
+        add('canteiro', q[0], q[1], (q[0] - 2.5, q[1] - 1.5, q[0] + 2.5, q[1] + 1.2), s=float(rl.uniform(3.4, 4.4)), court=court_at(*q), flat=True)
+        ocupa(q[0], q[1], 1.6); nc += 1
+# lanternas pelas ruas de dentro
+for L in LANES:
+    sL = np.r_[0, np.cumsum(np.hypot(*np.diff(L, axis=0).T))]
+    for j, pos in enumerate(np.arange(12, sL[-1] - 6, 26)):
+        k = min(int(np.searchsorted(sL, pos)), len(L) - 2); tg = L[k + 1] - L[k]; tg = tg / max(np.hypot(*tg), 1e-6); nv = np.array([-tg[1], tg[0]])
+        q = L[k] + nv * (1 if j % 2 else -1) * 2.6
+        if LIN[int(q[1]), int(q[0])] and not sob_raizes(*q, 1) and not atras_do_tronco(*q):
+            add('lanterna', q[0], q[1], (q[0] - 3, q[1] - 8, q[0] + 3, q[1] + 1), s=5., peca='lanterna_a' if j % 2 else 'lanterna_b')
+            ocupa(q[0], q[1], 1.4); LFEY.append([round(float(q[0] - .8), 1), round(float(q[1] - 1.9), 1), 'lanterna', 1])
+# casas nas árvores, na mata da corte em volta da cidade
+TREEH = []
+for k in range(20000):
+    if len(TREEH) >= 26: break
+    a = rl.uniform(0, 2 * np.pi); r_ = rl.uniform(1.0, 1.25)
+    x, y = LC[0] + np.cos(a) * (LRX + 6) * r_, LC[1] + np.sin(a) * (LRY + 4) * r_
+    if not (JX0 + 5 < x < JX1 - 5 and JY0 + 5 < y < JY1 - 5): continue
+    if dLf[int(y), int(x)] < 3 or dLf[int(y), int(x)] > 16 or at('riv', x, y)[0] < 4 or at('riv', x, y - 6)[0] < 2: continue
+    if em_grade(D_RUA, x, y)[0] < 6 or sob_raizes(x, y, 4) or any(np.hypot(x - a_, y - b) < 13 for a_, b in TREEH): continue
+    if min(np.hypot(*(np.array([x, y]) - q)) for q in (POM, NASC, GELO, SOL)) < 17: continue
+    if min(dpoly(np.array([[x, y]]), r).min() for r in ROADS) < 5: continue
+    c_ = court_at(x, y); s_ = rl.uniform(12.5, 15)
+    add('treehouse', x, y, (x - s_ * .45, y - s_ * 1.05, x + s_ * .5, y + s_ * .1), s=float(s_), court=c_, tint=TINT_COURT[c_][0])
+    TREEH.append((x, y)); SPOTS.append((x, y, 4.5)); LFEY.append([round(float(x + s_ * .05), 1), round(float(y - s_ * .55), 1), c_, 1])
+for k in range(6):
+    for t in range(40):
+        x, y = LC[0] + rl.uniform(-LRX, LRX) * .9, LC[1] + rl.uniform(-LRY, LRY) * .9
+        if LIN[int(y), int(x)] and l_ok(x, y, 14):
+            add('fairyring', x, y, (x - 5, y - 4, x + 5, y + 3), r=3.2, flat=True); ocupa(x, y, 4); break
+NEW_L1 = len(NEW)
+print('Eldarya: casas', nl, '| jardins', sum(nj.values()), '| canteiros', nc, '| árvores', na, '| casas nas árvores', len(TREEH))
+for a, b, c in LSP: SPOTS.append((a, b, c))
+ROADS = ROADS + LST
+
+# =====================================================================================
+# Reino de Avalon: a maior capital humana do continente, fundada por Arthur. Fica na ilha
+# que os dois rios fazem ao se encontrar; a muralha acompanha as margens e fecha no sopé
+# das montanhas, a sudoeste. No alto da ponta norte, atrás de um muro próprio, Camelot e o
+# salão da Távola Redonda; no meio, a praça da espada na pedra; a oeste, a liça dos
+# torneios; a leste, do outro lado do rio, o Lago da Dama, com a ilha de Avalon e
+# Excalibur saindo da água. Telhados de ardósia azul quase todos: de longe é a cidade azul.
+# =====================================================================================
+from skimage import measure  # noqa: E402
+ra = np.random.default_rng(107)
+NEW_A0 = len(NEW)
+AY0, AY1, AX0, AX1 = 1000, 1260, 700, 1080
+abox = (slice(AY0, AY1), slice(AX0, AX1))
+yy_, xx_ = np.mgrid[AY0:AY1, AX0:AX1]
+# lago da Dama: o rio leste se abre num lago depois da curva
+LK = np.array([1024., 1160.]); LKR = np.array([24., 14.])
+ang_ = np.arctan2((yy_ + .5 - LK[1]) / LKR[1], (xx_ + .5 - LK[0]) / LKR[0])
+rl_ = 1 + .08 * np.sin(3 * ang_ + .7) + .05 * np.sin(5 * ang_ + 2.1)
+dlk = (np.hypot((xx_ + .5 - LK[0]) / LKR[0], (yy_ + .5 - LK[1]) / LKR[1]) - rl_) * LKR.min()
+F['vOld'][abox] = np.minimum(F['vOld'][abox], dlk)
+F['riv'][abox] = np.minimum(F['vOld'][abox], F['vNew'][abox])
+F['pine'][abox] = np.where(dlk < 3, np.minimum(F['pine'][abox], -5), F['pine'][abox])
+LAKEBOX = (LK[0] - LKR[0] - 6, LK[1] - LKR[1] - 6, LK[0] + LKR[0] + 6, LK[1] + LKR[1] + 6)
+
+# a terra entre os rios, cortada no sopé das montanhas; a muralha fica 4 unidades para dentro da margem
+_l, _ = ndi.label(F['riv'][abox] > 2.2)
+AVL = (_l == _l[1144 - AY0, 882 - AX0]) & ((yy_ + .5 - 1160) < (xx_ + .5 - 775) * .3)
+CIA = ndi.binary_opening(ndi.binary_erosion(AVL, iterations=4), iterations=3)
+_l, _ = ndi.label(CIA); CIA = _l == _l[1144 - AY0, 882 - AX0]
+_c = max(measure.find_contours(CIA.astype(float), .5), key=len)
+_c = np.c_[_c[:, 1] + AX0 + .5, _c[:, 0] + AY0 + .5]
+_s = np.r_[0, np.cumsum(np.hypot(*np.diff(_c, axis=0).T))]
+_u = np.arange(0, _s[-1], 5.)
+AWALL = np.c_[np.interp(_u, _s, _c[:, 0]), np.interp(_u, _s, _c[:, 1])]
+AWALL = np.c_[ndi.gaussian_filter1d(AWALL[:, 0], 1., mode='wrap'), ndi.gaussian_filter1d(AWALL[:, 1], 1., mode='wrap')]
+AWALL = np.vstack([AWALL, AWALL[:1]])
+CITYA = np.zeros((WW, WW), bool)
+CITYA[abox] = MPath(AWALL).contains_points(np.c_[xx_.ravel() + .5, yy_.ravel() + .5]).reshape(xx_.shape)
+dA = ndi.distance_transform_edt(~CITYA[940:1320, 640:1140]).astype(np.float32)
+dAf = np.full((WW, WW), 999., np.float32); dAf[940:1320, 640:1140] = dA
+
+
+def no_muro(alvo):
+    return tuple(AWALL[int(np.argmin(np.hypot(*(AWALL - alvo).T)))])
+
+
+AG = {'NE': no_muro((938, 1098)), 'O': no_muro((790, 1158)), 'S': no_muro((895, 1198)), 'L': no_muro((993, 1152))}
+# cidadela: um muro em arco fecha a ponta norte, com Camelot e a Távola dentro
+_yc = 1126.
+_w = AWALL[(np.abs(AWALL[:, 1] - _yc) < 3) & (AWALL[:, 0] < 893)]; _e = AWALL[(np.abs(AWALL[:, 1] - _yc) < 3) & (AWALL[:, 0] > 893)]
+CW, CE = _w[np.argmax(_w[:, 0])], _e[np.argmin(_e[:, 0])]
+_t = np.linspace(0, 1, 9)
+CWALL = np.c_[CW[0] + (CE[0] - CW[0]) * _t, CW[1] + (CE[1] - CW[1]) * _t + np.sin(np.pi * _t) * 7]
+CG = tuple(CWALL[4])
+CIT = CITYA & np.zeros((WW, WW), bool)
+CIT[abox] = CITYA[abox] & ((yy_ + .5) < np.interp(xx_ + .5, CWALL[:, 0], CWALL[:, 1]))
+PA = np.array([890., 1156.])                      # praça da espada na pedra
+ASTREETS = [np.array(s_, float) for s_ in [
+    [AG['O'], (812, 1163), (840, 1163), (862, 1160), PA + (-12, 1)],
+    [AG['S'], (894, 1184), (891, 1172), PA + (0, 8)],
+    [AG['L'], (968, 1162), (944, 1163), (918, 1160), PA + (12, 1)],
+    [AG['NE'], (928, 1112), (912, 1130), (900, 1144), PA + (6, -6)],
+    [PA + (-2, -7.5), (891, 1142), CG],
+    [(840, 1163), (842, 1176), (852, 1188), (870, 1192)],
+    [(918, 1160), (926, 1176), (944, 1186), (966, 1184)],
+    [(862, 1160), (866, 1146), (878, 1140), (891, 1142)],
+]]
+for k, s_ in enumerate(ASTREETS):                 # ponta que para perto de outra rua encosta nela
+    for end in (0, -1):
+        p = s_[end]; others = [o for j, o in enumerate(ASTREETS) if j != k]
+        if min(nearest_on(p, o)[0] for o in others) < .3: continue
+        d_, q = min((nearest_on(p, o) for o in others), key=lambda t: t[0])
+        if d_ < 7: ASTREETS[k] = np.vstack([s_, q]) if end == -1 else np.vstack([q, s_]); s_ = ASTREETS[k]
+for s_ in ASTREETS:
+    add('street', s_[:, 0].mean(), s_[:, 1].mean(), (s_[:, 0].min() - 3, s_[:, 1].min() - 3, s_[:, 0].max() + 3, s_[:, 1].max() + 3), pts=s_.tolist(), flat=True, w=4.)
+wall_line(AWALL, skip=list(AG.values()), tower_every=26, h=2.9)
+for g in AG.values():
+    add('gate', g[0], g[1] + .4, (g[0] - 7, g[1] - 9, g[0] + 7, g[1] + 2), s=S_WALL * 1.25)
+wall_line(CWALL, skip=[CG], tower_every=14, h=3.2)
+add('gate', CG[0], CG[1] + .4, (CG[0] - 7, CG[1] - 9, CG[0] + 7, CG[1] + 2), s=S_WALL * 1.15)
+# estradas de fora e as pontes
+AROADS = []
+
+
+def estrada(pts):
+    pts = np.array(pts, float); AROADS.append(pts)
+    add('road', pts[:, 0].mean(), pts[:, 1].mean(), (pts[:, 0].min() - 3, pts[:, 1].min() - 3, pts[:, 0].max() + 3, pts[:, 1].max() + 3), pts=pts.tolist(), flat=True)
+    for k in range(1, len(pts)):
+        a, b = pts[k - 1], pts[k]
+        q = a + (b - a) * np.linspace(0, 1, 40)[:, None]; rv = at('riv', q[:, 0], q[:, 1])
+        if rv.min() < 0:
+            i = int(np.argmin(rv)); bridge_at(*q[i], math.atan2(b[1] - a[1], b[0] - a[0])); break
+
+
+estrada([AG['NE'], (946, 1090), (956, 1072), (964, 1058)])
+estrada([AG['O'], (776, 1163), (758, 1167), (742, 1170)])
+estrada([AG['S'], (895, 1212), (890, 1230)])
+estrada([AG['L'], (1001, 1151), (1006, 1148)])
+# marcos
+ARES = []                                          # (x, y, meia largura, quanto sobe, quanto desce)
+add('camelot', 902, 1117, (902 - 22, 1117 - 40, 902 + 22, 1117 + 5), s=28.); ARES.append((902, 1117, 24, 40, 5))
+add('tavola', 866, 1121, (866 - 10, 1121 - 15, 866 + 10, 1121 + 3), s=22.); ARES.append((866, 1121, 11, 15, 3))
+add('plaza', PA[0], PA[1], (PA[0] - 14, PA[1] - 9, PA[0] + 14, PA[1] + 9), rx=12.5, ry=7.5, flat=True); ARES.append((PA[0], PA[1], 13, 9, 8))
+add('espada_pedra', PA[0], PA[1] + 1, (PA[0] - 5, PA[1] - 6, PA[0] + 5, PA[1] + 3), s=7.)
+for k, (dx, dy) in enumerate([(-8, -3), (-6, 4), (7, -3.5), (8, 3.5)]):
+    add('stall', PA[0] + dx, PA[1] + dy, (PA[0] + dx - 4, PA[1] + dy - 5, PA[0] + dx + 4, PA[1] + dy + 2), s=4., col=['#3f5f9c', '#b3322c', '#e0b341', '#3f5f9c'][k])
+add('temple', 938, 1151, (938 - 14, 1151 - 21, 938 + 19, 1151 + 6), s=19.); ARES.append((940, 1151, 15, 18, 6))
+LI = np.array([823., 1151.])
+add('lica', LI[0], LI[1], (LI[0] - 16, LI[1] - 13, LI[0] + 16, LI[1] + 1), w=28., d=9., flat=False); ARES.append((LI[0], LI[1], 16, 13, 2))
+for k, (dx, dy) in enumerate([(-19, -2), (19, -3), (-19, -9), (19, -10)]):
+    q = LI + (dx, dy); add('tent', q[0], q[1], (q[0] - 6, q[1] - 7, q[0] + 6, q[1] + 1), s=6., col=['#b3322c', '#3f5f9c', '#e0b341', '#e8e2d0'][k])
+    ARES.append((q[0], q[1], 4, 5, 1))
+add('tower', 958, 1183, (958 - 6, 1183 - 26, 958 + 7, 1183 + 3), s=16., roof='cobre', crenel=False); ARES.append((958, 1183, 4, 6, 3))   # torre de Merlin
+add('chapel', 852, 1182, (852 - 9, 1182 - 22, 852 + 12, 1182 + 3), s=14.); ARES.append((853, 1182, 8, 14, 3))
+add('tower', 882, 1106, (882 - 5, 1106 - 20, 882 + 6, 1106 + 3), s=12., roof='ardósia', crenel=True); ARES.append((882, 1106, 4, 6, 3))
+# dentro da cidadela: jardim real, cavalariças e o bosque da ponta norte
+add('jardim', 872, 1103, (872 - 9, 1103 - 4, 872 + 9, 1103 + 4), w=16., d=7., court='verao', flat=True); ARES.append((872, 1103, 9, 4, 4))
+for k, (x, y) in enumerate([(924, 1124.5), (931, 1121.5)]):
+    add('house', x, y, (x - 4, y - 8, x + 7, y + 1), s=6.2, roof='ardósia', kind='long', timber=False); ARES.append((x, y, 4, 6, 1))
+_nt = 0
+for k in range(3000):
+    if _nt >= 34: break
+    x, y = ra.uniform(840, 960), ra.uniform(1058, 1128)
+    if not CIT[int(y), int(x)] or dpoly(np.array([[x, y]]), AWALL).min() < 3 or dpoly(np.array([[x, y]]), CWALL).min() < 3: continue
+    if dpoly(np.array([[x, y]]), ASTREETS[4]).min() < 3: continue
+    if any(cx - rx - 3 < x < cx + rx + 3 and cy - up - 2 < y < cy + dn + 4 for (cx, cy, rx, up, dn) in ARES): continue
+    if any(np.hypot(x - a, (y - b) * 1.2) < 4.2 for a, b in [(o['x'], o['y']) for o in NEW[NEW_A0:] if o['k'] == 'tree']): continue
+    r0 = ra.uniform(2.4, 3.4)
+    add('tree', x, y, (x - r0 * 1.4, y - r0 * 2.6, x + r0 * 1.4, y + r0 * .4), r=float(r0), tint=str(ra.choice(['clara', 'clara', 'verão'])), edge=True, trunk=True); _nt += 1
+# no lago: a ilha de Avalon e o braço com Excalibur
+add('ilha', LK[0] + 5, LK[1] - 1, (LK[0] - 10, LK[1] - 19, LK[0] + 20, LK[1] + 9), rx=12., ry=7.)
+EXC = LK + (-12, 6)
+add('excalibur', EXC[0], EXC[1], (EXC[0] - 5, EXC[1] - 11, EXC[0] + 5, EXC[1] + 2), s=11.)
+# beira do lago: juncos na água rasa e folhas de lírio
+_nb = 0
+for a_ in np.linspace(0, 2 * np.pi, 60, endpoint=False):
+    if _nb >= 14: break
+    q = LK + np.array([np.cos(a_) * LKR[0], np.sin(a_) * LKR[1]]) * .93
+    if at('riv', *q)[0] > -.3 or ra.random() < .55 or np.hypot(*(q - EXC)) < 6 or abs(q[0] - 1004) < 6 and abs(q[1] - 1150) < 5: continue
+    add('reeds', q[0], q[1], (q[0] - 2, q[1] - 3, q[0] + 2, q[1] + 1), s=2.2); _nb += 1
+for q in (LK + (-6, -8), LK + (13, 8), LK + (-16, -3), LK + (2, 9.5)):
+    if at('riv', *q)[0] < -1: add('lirios', q[0], q[1], (q[0] - 3, q[1] - 2, q[0] + 3, q[1] + 2), s=6., flat=True)
+add('pier', 1004.5, 1149.5, (1004.5 - 6, 1149.5 - 6, 1004.5 + 16, 1149.5 + 8), ang=float(.35), flat=True, L=8., boat=True)   # o barco para a ilha
+
+
+def a_ok(x, y, s):
+    foot = np.array([(x - s * .35, y), (x + s * .75, y), (x + s * .75, y - s * .35), (x - s * .35, y - s * .35)])
+    fi = (np.clip(foot[:, 1].astype(int), 0, WW - 1), np.clip(foot[:, 0].astype(int), 0, WW - 1))
+    if not CITYA[fi].all() or CIT[fi].any(): return False
+    if (at('riv', foot[:, 0], foot[:, 1]) < 1.6).any(): return False
+    if dpoly(foot, AWALL).min() < 2.4 or dpoly(foot, CWALL).min() < 2.4: return False
+    if min(dpoly(foot, s_).min() for s_ in ASTREETS) < 2.4: return False
+    return not any(cx - rx - s * .7 < x < cx + rx + s * .3 and cy - up < y < cy + dn + s * .2 for (cx, cy, rx, up, dn) in ARES)
+
+
+ASP = []
+
+
+def afree(x, y, r):
+    return all((x - a) ** 2 + ((y - b) * 1.25) ** 2 > (r + c) ** 2 for a, b, c in ASP)
+
+
+na_ = 0
+TELHADOS = ['ardósia'] * 12 + ['telha'] * 6 + ['cobre']
+ax0_, ay0_, ax1_, ay1_ = AWALL[:, 0].min(), AWALL[:, 1].min(), AWALL[:, 0].max(), AWALL[:, 1].max()
+for row, y in enumerate(np.arange(ay0_, ay1_, 3.6)):
+    for x in np.arange(ax0_ + (row % 2) * 2.7, ax1_, 5.4):
+        xx, yy = x + ra.normal(0, .9), y + ra.normal(0, .6)
+        s = ra.uniform(4.4, 6.0)
+        if not afree(xx, yy, s * .4) or not a_ok(xx, yy, s): continue
+        core_ = np.hypot((xx - PA[0]) / 45, (yy - PA[1]) / 30) < 1
+        kind = str(ra.choice(['sobrado', 'sobrado', 'gable', 'long'] if core_ else ['gable', 'long', 'sobrado']))
+        ASP.append((xx, yy, s * .4)); na_ += 1
+        add('house', xx, yy, (xx - s * .6, yy - s * 1.6, xx + s * 1.1, yy + s * .2), s=s * (1.12 if kind == 'sobrado' else 1), roof=str(ra.choice(TELHADOS)), kind=kind,
+            timber=bool(ra.random() < .25), city=True)
+for k in range(8000):
+    xx, yy = ra.uniform(ax0_, ax1_), ra.uniform(ay0_, ay1_)
+    if not CITYA[int(yy), int(xx)]: continue
+    s = ra.uniform(3.9, 5.0)
+    if not afree(xx, yy, s * .4) or not a_ok(xx, yy, s): continue
+    ASP.append((xx, yy, s * .4)); na_ += 1
+    add('house', xx, yy, (xx - s * .6, yy - s * 1.6, xx + s * 1.1, yy + s * .2), s=s, roof=str(ra.choice(TELHADOS)),
+        kind=str(ra.choice(['gable', 'long', 'sobrado'])), timber=bool(ra.random() < .25), city=True)
+NEW_A1 = len(NEW)
+print('Avalon: casas', na_)
+for a, b, c in ASP: SPOTS.append((a, b, c))
+for (cx, cy, rx, up, dn) in ARES: SPOTS.append((cx, cy - up * .4, rx))
+SPOTS.append((LK[0] + 6, LK[1] - 1, 8))
+ROADS = ROADS + ASTREETS + AROADS
+AV_NEVOA = [[round(float(LK[0] + np.cos(a) * LKR[0] * r), 1), round(float(LK[1] + np.sin(a) * LKR[1] * r), 1), round(float(ra.uniform(9, 15)), 1)]
+            for a, r in zip(np.linspace(0, 2 * np.pi, 11, endpoint=False), ra.uniform(.2, .95, 11))]
+
 # ---------------- campos globais ----------------
 # urb: 1 em Pulchritus (chão calçado), .5 na cidade velha e .45 na Capital das Estrelas (calçamento quebrado)
 urb = np.zeros((WW, WW), np.float32)
 urb[CITY] = 1.
 urb = np.maximum(urb, OLD * .5)
 urb = np.maximum(urb, EIN * .45)
-F['oculta'] = ndi.gaussian_filter(EIN.astype(np.float32), 1.5)   # trilhas e estradas somem dentro das ruínas
+urb[RIN] = 1.
+urb[CITYA] = 1.
+urb[CIT] = .35                                  # dentro da cidadela, gramado com caminhos
+F['oculta'] = ndi.gaussian_filter((EIN | LIN | CITYA).astype(np.float32), 1.5)   # trilhas somem nas ruínas, em Eldarya e em Avalon
 urb = ndi.gaussian_filter(urb, .9)
 urb[~(F['coast'] > 0)] = 0
 F['urb'] = urb.astype(np.float32)
 clear = np.maximum(np.clip(1 - (dC - 2) / 6, 0, 1), np.clip(1 - dO / 3, 0, 1) * .45)
 clear = np.maximum(clear, np.clip(1 - (dK - 1) / 5, 0, 1))
 clear = np.maximum(clear, np.clip(1 - (dEf - 2) / 6, 0, 1))
+clear = np.maximum(clear, np.clip(1 - (dRf - 2) / 6, 0, 1))
+clear = np.maximum(clear, np.clip(1 - (dLf - 2) / 6, 0, 1))
+clear = np.maximum(clear, np.clip(1 - (dAf - 2) / 6, 0, 1))
 F['dec'] = (F['dec'] - clear * 40).astype(np.float32)
 F['pine'] = (F['pine'] - clear * 40).astype(np.float32)
 F['farm'] = (F['farm'] * (1 - np.clip(1 - dC / 4, 0, 1))).astype(np.float32)
@@ -747,19 +1378,28 @@ for r_ in ROADS:
 kdr = cKDTree(np.vstack(rs))
 keep = []; removed = []
 for o in OBJ:
+    if o['k'] in ('tower', 'castle') and (RIN[int(o['y']), int(o['x'])] or LIN[int(o['y']), int(o['x'])] or CITYA[int(o['y']), int(o['x'])]):
+        removed.append(o); continue
     if o['k'] in NAT:
         x, y = o['x'], o['y']; xi, yi = int(np.clip(x, 0, WW - 1)), int(np.clip(y, 0, WW - 1))
-        drop = dC[yi, xi] < 5 or dK[yi, xi] < 1.5 or dEf[yi, xi] < 3 or dFf[yi, xi] < 1
+        drop = dC[yi, xi] < 5 or dK[yi, xi] < 1.5 or dEf[yi, xi] < 3 or dFf[yi, xi] < 1 or dRf[yi, xi] < 5 or dLf[yi, xi] < 3 or dAf[yi, xi] < 5
+        if not drop and LAKEBOX[0] - 8 < x < LAKEBOX[2] + 8 and LAKEBOX[1] - 8 < y < LAKEBOX[3] + 8 and np.hypot((x - LK[0]) / (LKR[0] + 7), (y - LK[1]) / (LKR[1] + 7)) < 1:
+            drop = at('riv', x, y)[0] < 1.5 or o['k'] == 'pine'   # o que ficou dentro do lago e os pinheiros da beira
         if not drop and OLD[yi, xi]:
             d, j = kd.query([x, y]); drop = d < spt[j, 2] + 3.5 or h01(int(x * 4), int(y * 4), 991) < .5 or o['k'] in ('field', 'house', 'ruin')
         if not drop and RIVFIX[0] < x < RIVFIX[2] and RIVFIX[1] < y < RIVFIX[3] and at('riv', x, y)[0] < 1.2:
             drop = True
         if not drop:
             if kdr.query([x, y])[0] < 3.2: drop = True
-            elif dC[yi, xi] < 40 or dK[yi, xi] < 40 or dEf[yi, xi] < 40 or dFf[yi, xi] < 40:
+            elif dC[yi, xi] < 40 or dK[yi, xi] < 40 or dEf[yi, xi] < 40 or dFf[yi, xi] < 40 or dRf[yi, xi] < 40 or dLf[yi, xi] < 40 or dAf[yi, xi] < 40:
                 d, j = kd.query([x, y]); drop = d < spt[j, 2] + 2.5
         if drop:
             removed.append(o); continue
+        if o['k'] == 'tree' and dLf[yi, xi] < 60:
+            hh = h01(int(x * 4), int(y * 4), 919); c_ = court_at(x, y)
+            if h01(int(x * 4), int(y * 4), 921) < np.clip(1 - (dLf[yi, xi] - 28) / 32, 0, 1):   # a cor da corte se dissolve na mata
+                removed.append(o); o = dict(o, k='tree', r=float(o.get('r', o.get('h', 6) * .45)), tint=TINT_COURT[c_][int(hh * 3) % 3], edge=o.get('edge', False))
+                NEW.append(o); continue
         m_ = F['morte'][yi, xi]
         if o['k'] in ('tree', 'pine') and m_ > .05:
             hh = h01(int(x * 4), int(y * 4), 917)
@@ -798,6 +1438,22 @@ for p in d['places']:
         p.update(t='vila', x=float(FC[0]), y=float(FC[1] + 32))
 d['fx_const'] = {'stars': [[round(float(x), 1), round(float(y) - 3, 1), m, int(i in BELT)] for i, ((x, y), m) in enumerate(zip(FSTARS, FMAG))],
                  'lines': [list(l) for l in FLINES]}
+for p in d['places']:
+    if p['n'] == 'Cidade Aventureira de Roma':
+        p.update(t='porto', x=480.0, y=1592.0)
+for p in d['places']:
+    if p['n'] == 'Reino de Avalon':
+        p.update(t='castelo', x=890.0, y=1200.0)
+if not any(p['n'] == 'Lago da Dama' for p in d['places']):
+    d['places'].append({'n': 'Lago da Dama', 't': 'lago', 'x': 0, 'y': 0})
+for p in d['places']:
+    if p['n'] == 'Lago da Dama':
+        p.update(t='lago', x=float(LK[0] + 2), y=float(LK[1] - LKR[1] - 8))
+d['fx_avalon'] = {'nevoa': AV_NEVOA, 'espada': [float(EXC[0]), float(EXC[1] - 7)]}
+for p in d['places']:
+    if p['n'] == 'Grande Eldarya':
+        p.update(t='porto', x=float(LT[0]), y=float(LT[1] + 60))
+d['fx_fey'] = LFEY
 d['fx_mana'] = {'c': [float(EC[0]), float(EC[1])], 'pts': [[round(float(a), 1), round(float(b), 1)] for a, b, _ in ESP[1:]][:60]}
 d['harbor'] = [[243, 1213, 3.1], [239, 1236, 0.2], [219, 1270, 2.9], [205, 1302, 3.3], [203, 1326, 0.1], [251, 1190, 3.0]]
 json.dump(d, open(dj, 'w'), ensure_ascii=False, separators=(',', ':'))
@@ -821,8 +1477,12 @@ def caixa(mask):
 pb = [o['bb'] for o in NEW[:NEW_K0]] + [o['bb'] for o in removed if perto(o, dC) or (RIVFIX[0] < o['x'] < RIVFIX[2] and RIVFIX[1] < o['y'] < RIVFIX[3])]
 pb += [caixa(CITY | OLD), RIVFIX]
 kb = [o['bb'] for o in NEWK] + [o['bb'] for o in removed if perto(o, dK)] + [caixa(dK < 6)]
-eb = [o['bb'] for o in NEW[NEW_E0:NEW_F0] + NEW[NEW_F1:]] + [o['bb'] for o in removed if perto(o, dEf) or F['morte'][int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] > 0]
+eb = [o['bb'] for o in NEW[NEW_E0:NEW_F0]] + [o['bb'] for o in removed if perto(o, dEf) or F['morte'][int(np.clip(o['y'], 0, WW - 1)), int(np.clip(o['x'], 0, WW - 1))] > 0]
 eb += [caixa(F['morte'] > 0)]
 fb = [o['bb'] for o in NEW[NEW_F0:NEW_F1]] + [o['bb'] for o in removed if perto(o, dFf)] + [(1835, 1590, 1868, 1625)]
-for nome, bx in (('Velha Pulchritus', pb), ('Kálamos', kb), ('Capital das Estrelas', eb), ('Draco', fb)):
+rb = [o['bb'] for o in NEW[NEW_R0:NEW_R1]] + [o['bb'] for o in removed if perto(o, dRf)] + [caixa(RIN)]
+lb = [o['bb'] for o in NEW[NEW_L0:NEW_L1]] + [o['bb'] for o in removed if perto(o, dLf)] + [caixa(dLf < 61)]
+ab = [o['bb'] for o in NEW[NEW_A0:NEW_A1]] + [o['bb'] for o in removed if perto(o, dAf) or (LAKEBOX[0] < o['x'] < LAKEBOX[2] and LAKEBOX[1] < o['y'] < LAKEBOX[3])]
+ab += [caixa(CITYA), (LAKEBOX[0] - 10, LAKEBOX[1] - 10, LAKEBOX[2] + 10, LAKEBOX[3] + 10)]
+for nome, bx in (('Velha Pulchritus', pb), ('Kálamos', kb), ('Capital das Estrelas', eb), ('Draco', fb), ('Roma', rb), ('Eldarya', lb), ('Avalon', ab)):
     print(f'repintar {nome}:', ' '.join(f'{i} {j}' for i, j in blocos(bx)))
