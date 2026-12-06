@@ -60,6 +60,7 @@ for k in range(6):
     Image.fromarray((img * 255).astype(np.uint8), 'RGBA').save(f'{OUT}/cloud{k}.webp', 'WEBP', quality=88, method=6)
 # ---------- anéis de onda: faixas de água a distâncias crescentes da costa (o visualizador pulsa uma de cada vez) ----------
 F = np.load(SAIDA / 'fields.npz')
+OFF = int(F['OFF']) if 'OFF' in F.files else 0   # índice = coordenada + OFF
 dist = -F['coast']
 keep = (F['rotw'] < .1) & (F['lake'] < .3)
 for k, c in enumerate((1.1, 3.2, 5.9, 8.7)):
@@ -70,8 +71,8 @@ for k, c in enumerate((1.1, 3.2, 5.9, 8.7)):
 # ---------- pontos ----------
 r = np.random.default_rng(3)
 cand = np.argwhere((dist > 5) & keep)
-pick = cand[r.choice(len(cand), 900, replace=False)]
-spark = [[int(x), int(y), round(float(np.clip(sm(3, 30, dist[y, x]), .13, 1)), 2)] for y, x in pick]
+pick = cand[r.choice(len(cand), 1300, replace=False)]
+spark = [[int(x) - OFF, int(y) - OFF, round(float(np.clip(sm(3, 30, dist[y, x]), .13, 1)), 2)] for y, x in pick]
 
 
 def h01(i, k):
@@ -89,6 +90,8 @@ lights += [[round(o['x'], 1), round(o['y'] - o['s'] * .7, 1), 2] for o in O if o
 for o in O:
     if o['k'] == 'camelot':
         lights += [[round(o['x'] + dx * o['s'], 1), round(o['y'] + dy * o['s'], 1), 2] for dx, dy in ((-.2, -.33), (-.32, -.33), (.2, -.55), (.2, -.8), (-.5, -.4), (.43, -.45), (-.66, -.2), (.68, -.25))]
+    elif o['k'] == 'colegio':
+        lights += [[round(o['x'] + dx * o['s'], 1), round(o['y'] - .1 * o['s'], 1), 2] for dx in (-.2, 0, .2)]
     elif o['k'] == 'tavola':
         lights += [[round(o['x'] + dx * o['s'], 1), round(o['y'] - .13 * o['s'], 1), 2] for dx in (-.22, 0, .22)]
 big = [o for o in O if o['k'] == 'mtn' and o['big'] and o['H'] > 30]
@@ -98,5 +101,6 @@ places = [p for p in d['places'] if p['n'] and p['t'] in ('castelo', 'cidade', '
 smoke = [[p['x'], p['y'] - 4, 2 if p['t'] in ('castelo', 'cidade', 'forja', 'porto') else 1] for p in places]
 smoke += [[288, 1215, 1], [318, 1290, 1], [262, 1305, 1], [345, 1268, 1]]   # chaminés espalhadas por Velha Pulchritus
 d['fx'] = {'lights': lights, 'fog': fog, 'smoke': smoke, 'spark': spark}
+d['mundo'] = {'x0': -OFF, 'y0': -OFF, 'w': int(dist.shape[1]), 'h': int(dist.shape[0])}   # limites do mundo, para o visualizador
 json.dump(d, open(SITE / 'data.json', 'w'), separators=(',', ':'), ensure_ascii=False)
 print('luzes', len(lights), 'névoa', len(fog), 'fumaça', len(smoke), 'brilhos', len(spark))

@@ -16,6 +16,7 @@ import rot as rotlib
 import city as citylib
 import fey
 import avalon
+import aethra
 
 WD = str(SAIDA)
 WW = 2048
@@ -24,6 +25,8 @@ CH = 1024
 PAD = 176
 N = CH + 2 * PAD
 F = dict(np.load(f'{WD}/fields.npz'))
+OFF = int(F.pop('OFF', 0))                     # índice do campo = coordenada de mundo + OFF (expandir.py)
+WE = next(iter(F.values())).shape[0]
 NZ = dict(np.load(f'{WD}/noise.npz'))
 OBJ = pickle.load(open(f'{WD}/objects.pkl', 'rb'))
 OBJ.sort(key=lambda o: (o.get('flat', False) is False, o['y']))
@@ -52,9 +55,10 @@ class Chunk:
     def f(self, name, order=1):
         """amostra um campo global no grid do quadro (recorta a janela antes para ser rápido)."""
         a = F[name]
-        ys, xs = slice(max(0, self.ty0), min(WW, self.ty0 + self.tn)), slice(max(0, self.tx0), min(WW, self.tx0 + self.tn))
+        ty0, tx0 = self.ty0 + OFF, self.tx0 + OFF
+        ys, xs = slice(max(0, ty0), min(WE, ty0 + self.tn)), slice(max(0, tx0), min(WE, tx0 + self.tn))
         win = a[ys, xs]
-        yy = np.clip(self.wy - .5, 0, WW - 1) - ys.start; xx = np.clip(self.wx - .5, 0, WW - 1) - xs.start
+        yy = np.clip(self.wy - .5 + OFF, 0, WE - 1) - ys.start; xx = np.clip(self.wx - .5 + OFF, 0, WE - 1) - xs.start
         return ndi.map_coordinates(win, [yy, xx], order=order, mode='nearest').astype(np.float32)
 
     def nz(self, name):
@@ -484,6 +488,10 @@ def draw_obj(cv, o):
         avalon.ilha(cv, x, y, o['rx'] * S, o['ry'] * S, rng, s=10 * S)
     elif k == 'lirios':
         avalon.lirios(cv, x, y, o['s'] * S, rng)
+    elif k == 'praca_el':
+        aethra.praca(cv, x, y, o['rx'] * S, o['ry'] * S, rng, s=10 * S)
+    elif k in ('colegio', 'torre_ar', 'torre_fogo', 'zigurate', 'torre_agua'):
+        getattr(aethra, k)(cv, x, y, o['s'] * S, rng)
     elif k == 'excalibur':
         avalon.excalibur(cv, x, y, o['s'] * S, rng)
     elif k == 'tower':

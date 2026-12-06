@@ -524,6 +524,7 @@ for k in range(400):
     i = int(rk.integers(0, len(s_))); xx, yy = s_[i] + rk.normal(0, 4, 2)
     if np.hypot(*(np.array([xx, yy]) - KP)) < 24: continue
     s = rk.uniform(4.2, 5.2)
+    if 958 < xx < 1066 and 1458 < yy < 1614: continue                     # dentro de Grande Arkadia, que tem as suas
     if not kfree(xx, yy, s * .6) or not k_ok(xx, yy, s) or at('dec', xx, yy)[0] > -2: continue
     KSP.append((xx, yy, s * .6)); nk += 1
     add('house', xx, yy, (xx - s * .6, yy - s * 1.4, xx + s * 1.1, yy + s * .2), s=s, roof=str(rk.choice(['palha', 'telha'])), kind='gable', timber=bool(rk.random() < .4))
@@ -1343,6 +1344,390 @@ ROADS = ROADS + ASTREETS + AROADS
 AV_NEVOA = [[round(float(LK[0] + np.cos(a) * LKR[0] * r), 1), round(float(LK[1] + np.sin(a) * LKR[1] * r), 1), round(float(ra.uniform(9, 15)), 1)]
             for a, r in zip(np.linspace(0, 2 * np.pi, 11, endpoint=False), ra.uniform(.2, .95, 11))]
 
+# =====================================================================================
+# Grande Arkadia: a cidade do castelo no meio da mata, na terra entre o rio grande (oeste)
+# e o riacho (leste). Cresce para o norte a partir do castelo: muralha que acompanha as
+# margens, três portões onde chegam a estrada de Kálamos e as duas trilhas, a rua real do
+# castelo até a praça do carvalho e, no norte, a igreja com o bosque. Telhado vermelho e
+# casas de enxaimel; árvores ladeando a rua real, porque a mata entra na cidade.
+# =====================================================================================
+rg = np.random.default_rng(109)
+NEW_G0 = len(NEW)
+GY0, GY1, GX0, GX1 = 1430, 1630, 930, 1090
+gbox = (slice(GY0, GY1), slice(GX0, GX1))
+yy_, xx_ = np.mgrid[GY0:GY1, GX0:GX1]
+_l, _ = ndi.label(F['riv'][gbox] > 2.2)
+GLAND = (_l == _l[1560 - GY0, 1011 - GX0]) & ((yy_ + .5) < 1609) & ((yy_ + .5) > 1463) & ~(((yy_ + .5) < 1500) & ((xx_ + .5) > 1061))
+_m = ndi.binary_opening(ndi.binary_erosion(GLAND, iterations=4), iterations=3)
+_l, _ = ndi.label(_m); _m = _l == _l[1560 - GY0, 1011 - GX0]
+_c = max(measure.find_contours(_m.astype(float), .5), key=len)
+_c = np.c_[_c[:, 1] + GX0 + .5, _c[:, 0] + GY0 + .5]
+_s = np.r_[0, np.cumsum(np.hypot(*np.diff(_c, axis=0).T))]
+_u = np.arange(0, _s[-1], 5.)
+GWALL = np.c_[np.interp(_u, _s, _c[:, 0]), np.interp(_u, _s, _c[:, 1])]
+GWALL = np.c_[ndi.gaussian_filter1d(GWALL[:, 0], 1.2, mode='wrap'), ndi.gaussian_filter1d(GWALL[:, 1], 1.2, mode='wrap')]
+GWALL = np.vstack([GWALL, GWALL[:1]])
+CITYG = np.zeros((WW, WW), bool)
+CITYG[gbox] = MPath(GWALL).contains_points(np.c_[xx_.ravel() + .5, yy_.ravel() + .5]).reshape(xx_.shape)
+dG = ndi.distance_transform_edt(~CITYG[1380:1680, 880:1140]).astype(np.float32)
+dGf = np.full((WW, WW), 999., np.float32); dGf[1380:1680, 880:1140] = dG
+
+
+def cruza_muro(a, b):
+    """ponto onde o segmento a-b cruza a muralha (o da muralha mais perto da travessia)."""
+    q = np.asarray(a, float) + np.linspace(0, 1, 200)[:, None] * (np.asarray(b, float) - np.asarray(a, float))
+    dentro = MPath(GWALL).contains_points(q); i = int(np.argmax(dentro != dentro[0]))
+    return tuple(GWALL[int(np.argmin(np.hypot(*(GWALL - q[i]).T)))])
+
+
+# a estrada de Kálamos termina no portão sudoeste; as trilhas, nos portões noroeste e nordeste
+_kr = next(o for o in NEW if o['k'] == 'road' and o['pts'][-1] == [1017, 1580.3])
+GG = {'SO': cruza_muro((974, 1613), (1011, 1583.5)), 'NO': cruza_muro((956, 1503), (992, 1536)), 'NE': cruza_muro((1072, 1525), (1036, 1563))}
+_p = [p for p in _kr['pts'] if not CITYG[int(p[1]), int(p[0])]] + [list(GG['SO'])]
+_kr.update(pts=_p, x=float(np.mean([p[0] for p in _p])), y=float(np.mean([p[1] for p in _p])))
+GCAST = np.array([1012., 1597.])                  # castelo, na ponta sul
+GPL = np.array([1006., 1536.])                    # praça do carvalho
+GIG = np.array([1012., 1487.])                    # igreja, no norte
+GSTREETS = [np.array(s_, float) for s_ in [
+    [(1012, 1563), (1009, 1552), GPL + (1, 6.5)],                                      # rua real, do castelo à praça
+    [GPL + (2, -6.5), (1009, 1516), (1011, 1500), (1013, 1492)],                       # e da praça à igreja
+    [GG['NO'], (985, 1527), GPL + (-10, 0)],
+    [GG['NE'], (1040, 1533), GPL + (10, 0)],
+    [GG['SO'], (982, 1586), (983, 1563), (991, 1546), GPL + (-8, 4)],
+    [(1040, 1533), (1046, 1552), (1048, 1572)],                                        # rua de dentro, leste
+    [(985, 1527), (988, 1506), (996, 1494), (1004, 1490)],                             # e as do norte
+    [(1040, 1533), (1041, 1510), (1032, 1495), (1022, 1491)],
+    [(988, 1506), (1009, 1508), (1041, 1510)],
+]]
+for k, s_ in enumerate(GSTREETS):                 # ponta que para perto de outra rua encosta nela
+    for end in (0, -1):
+        p = s_[end]; others = [o for j, o in enumerate(GSTREETS) if j != k]
+        if min(nearest_on(p, o)[0] for o in others) < .3 or min(np.hypot(*(p - np.asarray(g))) for g in GG.values()) < .5: continue
+        d_, q = min((nearest_on(p, o) for o in others), key=lambda t: t[0])
+        if d_ < 7: GSTREETS[k] = np.vstack([s_, q]) if end == -1 else np.vstack([q, s_]); s_ = GSTREETS[k]
+for s_ in GSTREETS:
+    add('street', s_[:, 0].mean(), s_[:, 1].mean(), (s_[:, 0].min() - 3, s_[:, 1].min() - 3, s_[:, 0].max() + 3, s_[:, 1].max() + 3), pts=s_.tolist(), flat=True, w=3.4)
+wall_line(GWALL, skip=list(GG.values()), tower_every=24, h=2.8)
+for g in GG.values():
+    add('gate', g[0], g[1] + .4, (g[0] - 7, g[1] - 9, g[0] + 7, g[1] + 2), s=S_WALL * 1.2)
+# a trilha do nordeste ganha ponte no riacho
+_q = np.array(GG['NE']) + np.linspace(0, 1, 60)[:, None] * (np.array([1072., 1525.]) - GG['NE'])
+_rv = at('riv', _q[:, 0], _q[:, 1])
+if _rv.min() < 0:
+    _i = int(np.argmin(_rv)); bridge_at(*_q[_i], math.atan2(1525 - GG['NE'][1], 1072 - GG['NE'][0]), main=0)
+# o riacho do leste nasce numa lagoa, logo acima da cidade
+_w = np.argwhere(F['riv'][1470:1510, 1050:1085] < 0); _h = _w[np.argmin(_w[:, 0])] + (1470, 1050)
+GNASC = np.array([_h[1] + .5, _h[0] - 2.])
+add('lago', GNASC[0], GNASC[1], (GNASC[0] - 7, GNASC[1] - 5, GNASC[0] + 7, GNASC[1] + 4), rx=5., ry=3., tipo='nascente', flat=True)
+# marcos. Cada um guarda a caixa que ocupa no desenho, onde nada mais pode ficar.
+GFOOT = []
+
+
+def marco(k, x, y, caixa_, **kw):
+    add(k, x, y, (caixa_[0] - 1, caixa_[1] - 1, caixa_[2] + 1, caixa_[3] + 1), **kw); GFOOT.append(caixa_)
+
+
+marco('castle', GCAST[0], GCAST[1], (GCAST[0] - 19, GCAST[1] - 33, GCAST[0] + 32, GCAST[1] + 5.5), s=24.)
+marco('plaza', GPL[0], GPL[1], (GPL[0] - 10.5, GPL[1] - 6.8, GPL[0] + 10.5, GPL[1] + 6.8), rx=10., ry=6.5, flat=True)
+marco('tree', GPL[0] - 3.5, GPL[1] + 1.5, (GPL[0] - 10, GPL[1] - 12, GPL[0] + 3, GPL[1] + 2.5), r=5., tint='clara', edge=True, trunk=True)   # o carvalho da praça
+marco('well', GPL[0] + 5, GPL[1] + 3, (GPL[0] + 3, GPL[1] - 1, GPL[0] + 7.5, GPL[1] + 3.6), s=5.)
+for k, (dx, dy) in enumerate([(4.5, -3.5), (8, -1.2), (-8.5, 3.5), (7.5, 4.8)]):
+    q = GPL + (dx, dy); marco('stall', q[0], q[1], (q[0] - 1.8, q[1] - 3, q[0] + 2, q[1] + .6), s=3.8, col=['#a3473b', '#d9b24a', '#58698c', '#5f9c8c'][k])
+marco('chapel', GIG[0], GIG[1], (GIG[0] - 5.5, GIG[1] - 20, GIG[0] + 15, GIG[1] + 1.5), s=17.)
+GPARK = [(995, 1486), (1003, 1478), (1036, 1484), (1044, 1494), (1029, 1478), (991, 1496)]   # bosque em volta da igreja
+
+GHP = []                                           # pegadas das casas (o chão que ocupam)
+
+
+def bate(caixa_, lista, folga=(.6, 1.)):
+    x0, y0, x1, y1 = caixa_
+    return any(x0 < a[2] + folga[0] and a[0] < x1 + folga[0] and y0 < a[3] + folga[1] and a[1] < y1 + folga[1] for a in lista)
+
+
+def pontos(caixa_, n=5):
+    x0, y0, x1, y1 = caixa_
+    return np.array([(x0 + (x1 - x0) * i / (n - 1), y0 + (y1 - y0) * j / 2) for i in range(n) for j in range(3)])
+
+
+def g_ok(chao, vista, rua=2.):
+    q = pontos(chao)
+    if not CITYG[q[:, 1].astype(int), q[:, 0].astype(int)].all(): return False
+    if (at('riv', q[:, 0], q[:, 1]) < 2).any(): return False
+    if dpoly(q, GWALL).min() < 2.8: return False
+    v = pontos(vista, 6)                           # nem o chão nem o telhado podem ficar em cima de uma rua
+    return min(dpoly(v, s_).min() for s_ in GSTREETS) > rua
+
+
+ng = 0
+TEL = ['telha'] * 7 + ['ardósia'] * 2 + ['palha']
+
+
+def g_casa(x, y, s, kind):
+    global ng
+    chao = (x - .5 * s, y - .45 * s, x + 1.12 * s, y + .05 * s)
+    vista = (x - .5 * s, y - (1.3 if kind == 'sobrado' else 1.05) * s, x + 1.12 * s, y + .05 * s)
+    if not g_ok(chao, vista) or bate(chao, GHP, (.35, .55)) or bate(vista, GFOOT, (.4, .4)): return False
+    GHP.append(chao); ng += 1
+    add('house', x, y, (x - s * .6, y - s * 1.4, x + s * 1.2, y + s * .2), s=float(s), roof=str(rg.choice(TEL)), kind=kind, timber=bool(rg.random() < .45), city=True)
+    return True
+
+
+# 1) casas de frente para as ruas, dos dois lados, do centro para fora
+for s_ in sorted(GSTREETS, key=lambda s_: np.hypot(*(s_.mean(0) - GPL))):
+    sL = np.r_[0, np.cumsum(np.hypot(*np.diff(s_, axis=0).T))]
+    for sd in (-1, 1):
+        pos = rg.uniform(1, 3)
+        while pos < sL[-1]:
+            k = min(int(np.searchsorted(sL, pos)), len(s_) - 2); tg = s_[k + 1] - s_[k]; tg = tg / max(np.hypot(*tg), 1e-6); nv = np.array([-tg[1], tg[0]]) * sd
+            s = rg.uniform(4.8, 5.8); kind = str(rg.choice(['sobrado', 'gable', 'long'] if np.hypot(*(s_[k] - GPL)) < 30 else ['gable', 'long', 'long', 'sobrado']))
+            c = s_[k] + tg * (pos - sL[k])
+            placed = False
+            for dist in np.arange(2.6, 9, .6):     # a casa mais perto da rua que couber, sem o telhado passar por cima dela
+                q = c + nv * dist
+                if g_casa(q[0] - .31 * s, q[1] + (.2 * s if nv[1] < 0 else 1.15 * s) * (1 if abs(nv[1]) > .5 else .5) + rg.normal(0, .2), s, kind):
+                    placed = True; break
+            pos += s * 1.62 if placed else 1.2
+print('Arkadia: casas de frente para a rua', ng)
+# 2) árvores: ladeando a rua real e no bosque da igreja, só onde não cobrem casa nenhuma
+ngt = 0
+
+
+def g_arvore(x, y, r):
+    global ngt
+    chao = (x - r * .8, y - r * .5, x + r * .8, y + r * .3)
+    vista = (x - r * 1.3, y - r * 2.4, x + r * 1.3, y + r * .3)
+    if not g_ok(chao, chao, 1.1) or bate(chao, GHP + GFOOT, (.3, .3)): return False
+    for a in GHP:                                  # a copa não pode cobrir a frente de uma casa que fica atrás
+        if vista[0] < a[2] and a[0] < vista[2] and vista[1] < a[3] and a[3] < y: return False
+    GFOOT.append((x - r * .9, y - r * 1.2, x + r * .9, y + r * .3)); ngt += 1
+    add('tree', x, y, (x - r * 1.4, y - r * 2.6, x + r * 1.4, y + r * .4), r=float(r), tint=str(rg.choice(['clara', 'clara', 'verão'])), edge=True, trunk=True)
+    return True
+
+
+for s_ in GSTREETS[:2]:
+    sL = np.r_[0, np.cumsum(np.hypot(*np.diff(s_, axis=0).T))]
+    for pos in np.arange(3, sL[-1] - 2, 5.5):
+        k = min(int(np.searchsorted(sL, pos)), len(s_) - 2); tg = s_[k + 1] - s_[k]; tg = tg / max(np.hypot(*tg), 1e-6); nv = np.array([-tg[1], tg[0]])
+        for sd in (-1, 1):
+            q = s_[k] + tg * (pos - sL[k]) + nv * sd * 3.3
+            g_arvore(q[0], q[1], rg.uniform(1.8, 2.2))
+for p in GPARK:
+    for t in range(20):
+        if g_arvore(p[0] + rg.normal(0, 3), p[1] + rg.normal(0, 2), rg.uniform(2.3, 3.)): break
+# 3) o miolo das quadras, em fileiras
+for y in np.arange(1470, 1610, 2.):
+    for x in np.arange(968, 1064, 1.8):
+        s = rg.uniform(4.4, 5.3)
+        g_casa(x + rg.normal(0, .4), y + rg.normal(0, .3), s, str(rg.choice(['gable', 'long', 'long'])))
+# 4) e árvores de quintal no que sobrou
+for t in range(3000):
+    if ngt >= 95: break
+    g_arvore(rg.uniform(968, 1062), rg.uniform(1468, 1606), rg.uniform(1.9, 2.6))
+NEW_G1 = len(NEW)
+print('Arkadia: casas', ng, '| árvores', ngt)
+for a in GFOOT + GHP: SPOTS.append(((a[0] + a[2]) / 2, (a[1] + a[3]) / 2, max(a[2] - a[0], a[3] - a[1]) * .6))
+SPOTS.append((GNASC[0], GNASC[1], 6))
+ROADS = ROADS + GSTREETS
+
+# =====================================================================================
+# Reino de Aethra: o reino da magia elemental e da harmonia entre a
+# cidade e a natureza. Sem muralha: um anel de pedras de runa marca o limite, e a mata e
+# as lavouras chegam até as casas. No centro, o Colégio dos Quatro Elementos; em volta, um
+# santuário por elemento, cada um no fim de uma avenida: o Ar ao norte, junto ao rio; o
+# Fogo a leste; a Terra a oeste, olhando as montanhas; e a Água ao sul, na fonte de onde
+# nasce o riacho. Telhados de musgo e palha, muitas árvores e jardins entre as casas.
+# =====================================================================================
+rx_ = np.random.default_rng(113)
+NEW_X0 = len(NEW)
+XC = np.array([1540., 1842.])                     # o Colégio
+XRX, XRY = 72., 47.
+XY0, XY1, XX0, XX1 = 1780, 1910, 1460, 1630
+xbox = (slice(XY0, XY1), slice(XX0, XX1))
+yy_, xx_ = np.mgrid[XY0:XY1, XX0:XX1]
+_el = (((xx_ + .5 - XC[0]) / XRX) ** 2 + ((yy_ + .5 - XC[1] - 2) / XRY) ** 2 < 1) & (F['riv'][xbox] > 3.)
+_l, _ = ndi.label(_el)
+XIN = np.zeros((WW, WW), bool); XIN[xbox] = _l == _l[int(XC[1]) - XY0, int(XC[0]) - XX0]
+dX = ndi.distance_transform_edt(~XIN[1720:1970, 1400:1690]).astype(np.float32)
+dXf = np.full((WW, WW), 999., np.float32); dXf[1720:1970, 1400:1690] = dX
+# os santuários
+XSAN = {'ar': np.array([1556., 1818.]), 'fogo': np.array([1592., 1858.]), 'terra': np.array([1490., 1848.]), 'agua': np.array([1522., 1876.])}
+XLAGO = np.array([1538., 1877.])                   # a fonte: o riacho nasce dela
+# avenidas do Colégio aos santuários, o anel e as ruas que levam às estradas
+_anel_t = np.linspace(0, 2 * np.pi, 181)
+_anel = np.c_[XC[0] + 2 + np.cos(_anel_t) * 40, XC[1] + 3 + np.sin(_anel_t) * 23]
+XSTREETS = [np.array(s_, float) for s_ in [
+    [XC + (17, -6), (1551, 1830), XSAN['ar'] + (0, 4)],
+    [XC + (10, 12), (1566, 1854), XSAN['fogo'] + (-10, 0)],
+    [XC + (-10, 12), (1514, 1851), XSAN['terra'] + (15, 0)],
+    [XC + (-2, 17.5), (1535, 1864), XLAGO + (-2, -5.5)],
+]]
+
+
+def anel_trechos(P):
+    ok = XIN[P[:, 1].astype(int), P[:, 0].astype(int)] & (at('riv', P[:, 0], P[:, 1]) > 4)
+    for c_ in list(XSAN.values()) + [XLAGO]:
+        ok &= np.hypot(*(P - c_).T) > 10
+    out, cur = [], []
+    for p_, o_ in zip(P, ok):
+        if o_: cur.append(p_)
+        elif cur: out.append(np.array(cur)); cur = []
+    if cur: out.append(np.array(cur))
+    if len(out) > 1 and ok[0] and ok[-1]: out[0] = np.vstack([out[-1], out[0]]); out = out[:-1]
+    return [o for o in out if len(o) > 6]
+
+
+XSTREETS += [s_[::2] if len(s_) > 12 else s_ for s_ in anel_trechos(_anel)]
+for k, s_ in enumerate(XSTREETS):                 # ponta que para perto de outra rua encosta nela
+    for end in (0, -1):
+        p = s_[end]; others = [o for j, o in enumerate(XSTREETS) if j != k]
+        if min(nearest_on(p, o)[0] for o in others) < .3: continue
+        d_, q = min((nearest_on(p, o) for o in others), key=lambda t: t[0])
+        if d_ < 6: XSTREETS[k] = np.vstack([s_, q]) if end == -1 else np.vstack([q, s_]); s_ = XSTREETS[k]
+# estradas e trilhas de fora: param na beira da cidade e seguem até o anel
+XROADS = []
+for o in OBJ:
+    if o['k'] not in ('road', 'trail'): continue
+    pts = np.array(o['pts'], float)
+    dentro = XIN[np.clip(pts[:, 1].astype(int), 0, WW - 1), np.clip(pts[:, 0].astype(int), 0, WW - 1)]
+    if not dentro.any(): continue
+    fora = pts[~dentro]
+    if len(fora) < 4:                              # trilha que fica toda dentro da cidade
+        o['pts'] = []; continue
+    i = int(np.argmax(~dentro)) if dentro[0] else len(pts) - 1 - int(np.argmax(~dentro[::-1]))
+    q = min((nearest_on(pts[i], s_) for s_ in XSTREETS), key=lambda t: t[0])[1]
+    novo = np.vstack([[q], fora]) if dentro[0] else np.vstack([fora, [q]])
+    o.update(pts=novo.tolist(), x=float(novo[:, 0].mean()), y=float(novo[:, 1].mean()),
+             bb=(novo[:, 0].min() - 3, novo[:, 1].min() - 3, novo[:, 0].max() + 3, novo[:, 1].max() + 3))
+    XROADS.append(novo)
+    ini = novo if dentro[0] else novo[::-1]        # o trecho de dentro vira rua da cidade (a estrada some no gramado)
+    din = XIN[np.clip(ini[:, 1].astype(int), 0, WW - 1), np.clip(ini[:, 0].astype(int), 0, WW - 1)]
+    n_ = int(np.argmax(~din)) if (~din).any() else len(ini)
+    if n_ >= 1: XSTREETS.append(ini[:n_ + 1])
+OBJ[:] = [o for o in OBJ if not (o['k'] in ('road', 'trail') and len(o['pts']) == 0)]
+for s_ in XSTREETS:
+    add('street', s_[:, 0].mean(), s_[:, 1].mean(), (s_[:, 0].min() - 3, s_[:, 1].min() - 3, s_[:, 0].max() + 3, s_[:, 1].max() + 3), pts=s_.tolist(), flat=True, w=3.)
+# marcos, cada um com a caixa que ocupa no desenho
+XFOOT = []
+
+
+def xmarco(k, x, y, caixa_, **kw):
+    add(k, x, y, (caixa_[0] - 1, caixa_[1] - 1, caixa_[2] + 1, caixa_[3] + 1), **kw); XFOOT.append(caixa_)
+
+
+xmarco('praca_el', XC[0], XC[1] + 12, (XC[0] - 11, XC[1] + 5.5, XC[0] + 11, XC[1] + 18.5), rx=10., ry=5.8, flat=True)
+xmarco('colegio', XC[0], XC[1] - 1, (XC[0] - 21, XC[1] - 46, XC[0] + 22, XC[1] + 3), s=40.)
+xmarco('torre_ar', *XSAN['ar'], (XSAN['ar'][0] - 5, XSAN['ar'][1] - 38, XSAN['ar'][0] + 7, XSAN['ar'][1] + 2), s=27.)
+xmarco('torre_fogo', *XSAN['fogo'], (XSAN['fogo'][0] - 5, XSAN['fogo'][1] - 17, XSAN['fogo'][0] + 6, XSAN['fogo'][1] + 2.5), s=19.)
+xmarco('zigurate', *XSAN['terra'], (XSAN['terra'][0] - 13, XSAN['terra'][1] - 17, XSAN['terra'][0] + 15, XSAN['terra'][1] + 1.5), s=30.)
+xmarco('lago', *XLAGO, (XLAGO[0] - 9.5, XLAGO[1] - 5.5, XLAGO[0] + 9.5, XLAGO[1] + 5.5), rx=8.5, ry=4.8, tipo='nascente', flat=True)
+xmarco('torre_agua', *XSAN['agua'], (XSAN['agua'][0] - 4, XSAN['agua'][1] - 14, XSAN['agua'][0] + 4, XSAN['agua'][1] + 2.5), s=17.)
+for c_ in XSAN.values():                           # pracinha de cada santuário
+    add('plaza', c_[0], c_[1] + 1, (c_[0] - 7, c_[1] - 4, c_[0] + 7, c_[1] + 5), rx=6., ry=3.6, flat=True)
+# o anel de pedras de runa que marca o limite, no lugar da muralha
+_b = max(measure.find_contours(XIN[xbox].astype(float), .5), key=len)
+_b = np.c_[_b[:, 1] + XX0 + .5, _b[:, 0] + XY0 + .5]
+_sb = np.r_[0, np.cumsum(np.hypot(*np.diff(_b, axis=0).T))]
+nr_ = 0
+for k, u in enumerate(np.arange(4, _sb[-1], 17.)):
+    q = np.array([np.interp(u, _sb, _b[:, 0]), np.interp(u, _sb, _b[:, 1])])
+    if at('riv', *q)[0] < 9 or min(dpoly(q[None], s_).min() for s_ in XSTREETS + XROADS) < 4: continue   # só do lado da terra
+    add('runa', q[0], q[1], (q[0] - 2.5, q[1] - 5, q[0] + 2.5, q[1] + 1), s=4.5, peca='runa_alta' if k % 2 else 'runa_pequena'); XFOOT.append((q[0] - 1.2, q[1] - 3.6, q[0] + 1.2, q[1] + .4)); nr_ += 1
+
+# casas, árvores e jardins: mesma regra de Arkadia (pela área que ocupam no desenho, telhado incluído)
+XHP = []
+
+
+def xbate(caixa_, lista, folga=(.6, 1.)):
+    x0, y0, x1, y1 = caixa_
+    return any(x0 < a[2] + folga[0] and a[0] < x1 + folga[0] and y0 < a[3] + folga[1] and a[1] < y1 + folga[1] for a in lista)
+
+
+def x_ok(chao, vista, rua=2.):
+    q = pontos(chao)
+    if not XIN[q[:, 1].astype(int), q[:, 0].astype(int)].all(): return False
+    if (at('riv', q[:, 0], q[:, 1]) < 2.5).any(): return False
+    return min(dpoly(pontos(vista, 6), s_).min() for s_ in XSTREETS) > rua
+
+
+nx = 0
+XTEL = ['musgo'] * 5 + ['palha'] * 3 + ['telha'] * 2
+
+
+def x_casa(x, y, s, kind):
+    global nx
+    chao = (x - .5 * s, y - .45 * s, x + 1.12 * s, y + .05 * s)
+    vista = (x - .5 * s, y - (1.3 if kind == 'sobrado' else 1.05) * s, x + 1.12 * s, y + .05 * s)
+    if not x_ok(chao, vista) or xbate(chao, XHP, (.5, .7)) or xbate(vista, XFOOT, (.5, .5)): return False
+    XHP.append(chao); nx += 1
+    add('house', x, y, (x - s * .6, y - s * 1.4, x + s * 1.2, y + s * .2), s=float(s), roof=str(rx_.choice(XTEL)), kind=kind, timber=bool(rx_.random() < .35), city=True)
+    return True
+
+
+nxt = 0
+
+
+def x_arvore(x, y, r, tint):
+    global nxt
+    chao = (x - r * .8, y - r * .5, x + r * .8, y + r * .3)
+    vista = (x - r * 1.3, y - r * 2.4, x + r * 1.3, y + r * .3)
+    if not x_ok(chao, chao, 1.1) or xbate(chao, XHP + XFOOT, (.3, .3)): return False
+    for a in XHP + XFOOT:                          # a copa não cobre a frente do que fica atrás
+        if vista[0] < a[2] and a[0] < vista[2] and vista[1] < a[3] and a[3] < y: return False
+    XFOOT.append((x - r * .9, y - r * 1.2, x + r * .9, y + r * .3)); nxt += 1
+    add('tree', x, y, (x - r * 1.4, y - r * 2.6, x + r * 1.4, y + r * .4), r=float(r), tint=tint, edge=True, trunk=True)
+    return True
+
+
+# jardins redondos antes das casas
+nxj = 0
+for t in range(4000):
+    if nxj >= 4: break
+    a = rx_.uniform(0, 2 * np.pi); r_ = np.sqrt(rx_.uniform(.2, .85))
+    x, y = XC[0] + np.cos(a) * XRX * r_, XC[1] + np.sin(a) * XRY * r_; w_ = rx_.uniform(9, 11); d_ = w_ * .52
+    caixa_ = (x - w_ / 2, y - d_ / 2, x + w_ / 2, y + d_ / 2)
+    if not x_ok(caixa_, caixa_, 1.6) or xbate(caixa_, XFOOT, (2, 2)): continue
+    add('jardim', x, y, (caixa_[0] - 1, caixa_[1] - 1, caixa_[2] + 1, caixa_[3] + 1), w=float(w_), d=float(d_), court=str(rx_.choice(['primavera', 'verao', 'outono'])), flat=True, oval=True)
+    XFOOT.append(caixa_); nxj += 1
+# avenidas com árvores floridas dos dois lados
+for s_ in XSTREETS[:4]:
+    sL = np.r_[0, np.cumsum(np.hypot(*np.diff(s_, axis=0).T))]
+    for pos in np.arange(5, sL[-1] - 4, 9.):
+        k = min(int(np.searchsorted(sL, pos)), len(s_) - 2); tg = s_[k + 1] - s_[k]; tg = tg / max(np.hypot(*tg), 1e-6); nv = np.array([-tg[1], tg[0]])
+        for sd in (-1, 1):
+            q = s_[k] + tg * (pos - sL[k]) + nv * sd * 3.
+            x_arvore(q[0], q[1], rx_.uniform(1.8, 2.2), 'florida')
+# casas de frente para as ruas
+for s_ in sorted(XSTREETS, key=lambda s_: np.hypot(*(s_.mean(0) - XC))):
+    sL = np.r_[0, np.cumsum(np.hypot(*np.diff(s_, axis=0).T))]
+    for sd in (-1, 1):
+        pos = rx_.uniform(1, 3)
+        while pos < sL[-1]:
+            k = min(int(np.searchsorted(sL, pos)), len(s_) - 2); tg = s_[k + 1] - s_[k]; tg = tg / max(np.hypot(*tg), 1e-6); nv = np.array([-tg[1], tg[0]]) * sd
+            s = rx_.uniform(4.6, 5.6); kind = str(rx_.choice(['gable', 'long', 'long', 'sobrado']))
+            c = s_[k] + tg * (pos - sL[k]); placed = False
+            for dist in np.arange(2.6, 8, .6):
+                q = c + nv * dist
+                if x_casa(q[0] - .31 * s, q[1] + (.2 * s if nv[1] < 0 else 1.15 * s) * (1 if abs(nv[1]) > .5 else .5) + rx_.normal(0, .2), s, kind):
+                    placed = True; break
+            pos += s * 1.9 if placed else 1.3
+# o miolo das quadras e, no que sobrar, árvores: a cidade fica dentro de um bosque
+for y in np.arange(1795, 1905, 2.):
+    for x in np.arange(1465, 1620, 1.8):
+        x_casa(x + rx_.normal(0, .5), y + rx_.normal(0, .3), rx_.uniform(4.3, 5.2), str(rx_.choice(['gable', 'long', 'long'])))
+for t in range(6000):
+    if nxt >= 140: break
+    x_arvore(rx_.uniform(1465, 1620), rx_.uniform(1795, 1905), rx_.uniform(1.9, 2.8), str(rx_.choice(['clara', 'clara', 'florida', 'verão'])))
+NEW_X1 = len(NEW)
+print('Aethra: casas', nx, '| árvores', nxt, '| jardins', nxj, '| runas', nr_)
+for a in XFOOT + XHP: SPOTS.append(((a[0] + a[2]) / 2, (a[1] + a[3]) / 2, max(a[2] - a[0], a[3] - a[1]) * .6))
+ROADS = ROADS + XSTREETS
+# à noite: o brilho dos cristais (posição medida em cada peça) e as janelas do Colégio
+XLUZ = [[round(float(XC[0]), 1), round(float(XC[1] - 1 - .95 * 40), 1), 'colegio'],
+        [round(float(XSAN['ar'][0]), 1), round(float(XSAN['ar'][1] - 1.39 * 27), 1), 'ar'],
+        [round(float(XSAN['fogo'][0]), 1), round(float(XSAN['fogo'][1] - .8 * 19), 1), 'fogo'],
+        [round(float(XSAN['terra'][0] + .04 * 26), 1), round(float(XSAN['terra'][1] - .5 * 26), 1), 'terra'],
+        [round(float(XSAN['agua'][0]), 1), round(float(XSAN['agua'][1] - .7 * 17), 1), 'agua']]
+
 # ---------------- campos globais ----------------
 # urb: 1 em Pulchritus (chão calçado), .5 na cidade velha e .45 na Capital das Estrelas (calçamento quebrado)
 urb = np.zeros((WW, WW), np.float32)
@@ -1352,7 +1737,9 @@ urb = np.maximum(urb, EIN * .45)
 urb[RIN] = 1.
 urb[CITYA] = 1.
 urb[CIT] = .35                                  # dentro da cidadela, gramado com caminhos
-F['oculta'] = ndi.gaussian_filter((EIN | LIN | CITYA).astype(np.float32), 1.5)   # trilhas somem nas ruínas, em Eldarya e em Avalon
+urb[CITYG] = .9
+urb[XIN] = .35                                  # Aethra: gramado com caminhos, sem calçamento
+F['oculta'] = ndi.gaussian_filter((EIN | LIN | CITYA | CITYG | XIN).astype(np.float32), 1.5)   # trilhas somem nas ruínas e dentro das cidades que têm ruas próprias
 urb = ndi.gaussian_filter(urb, .9)
 urb[~(F['coast'] > 0)] = 0
 F['urb'] = urb.astype(np.float32)
@@ -1362,6 +1749,8 @@ clear = np.maximum(clear, np.clip(1 - (dEf - 2) / 6, 0, 1))
 clear = np.maximum(clear, np.clip(1 - (dRf - 2) / 6, 0, 1))
 clear = np.maximum(clear, np.clip(1 - (dLf - 2) / 6, 0, 1))
 clear = np.maximum(clear, np.clip(1 - (dAf - 2) / 6, 0, 1))
+clear = np.maximum(clear, np.clip(1 - (dGf - 2) / 6, 0, 1))
+clear = np.maximum(clear, np.clip(1 - (dXf - 1) / 4, 0, 1))
 F['dec'] = (F['dec'] - clear * 40).astype(np.float32)
 F['pine'] = (F['pine'] - clear * 40).astype(np.float32)
 F['farm'] = (F['farm'] * (1 - np.clip(1 - dC / 4, 0, 1))).astype(np.float32)
@@ -1378,11 +1767,11 @@ for r_ in ROADS:
 kdr = cKDTree(np.vstack(rs))
 keep = []; removed = []
 for o in OBJ:
-    if o['k'] in ('tower', 'castle') and (RIN[int(o['y']), int(o['x'])] or LIN[int(o['y']), int(o['x'])] or CITYA[int(o['y']), int(o['x'])]):
+    if o['k'] in ('tower', 'castle') and (RIN[int(o['y']), int(o['x'])] or LIN[int(o['y']), int(o['x'])] or CITYA[int(o['y']), int(o['x'])] or CITYG[int(o['y']), int(o['x'])] or XIN[int(o['y']), int(o['x'])]):
         removed.append(o); continue
     if o['k'] in NAT:
         x, y = o['x'], o['y']; xi, yi = int(np.clip(x, 0, WW - 1)), int(np.clip(y, 0, WW - 1))
-        drop = dC[yi, xi] < 5 or dK[yi, xi] < 1.5 or dEf[yi, xi] < 3 or dFf[yi, xi] < 1 or dRf[yi, xi] < 5 or dLf[yi, xi] < 3 or dAf[yi, xi] < 5
+        drop = dC[yi, xi] < 5 or dK[yi, xi] < 1.5 or dEf[yi, xi] < 3 or dFf[yi, xi] < 1 or dRf[yi, xi] < 5 or dLf[yi, xi] < 3 or dAf[yi, xi] < 5 or dGf[yi, xi] < 5 or dXf[yi, xi] < 2
         if not drop and LAKEBOX[0] - 8 < x < LAKEBOX[2] + 8 and LAKEBOX[1] - 8 < y < LAKEBOX[3] + 8 and np.hypot((x - LK[0]) / (LKR[0] + 7), (y - LK[1]) / (LKR[1] + 7)) < 1:
             drop = at('riv', x, y)[0] < 1.5 or o['k'] == 'pine'   # o que ficou dentro do lago e os pinheiros da beira
         if not drop and OLD[yi, xi]:
@@ -1391,7 +1780,7 @@ for o in OBJ:
             drop = True
         if not drop:
             if kdr.query([x, y])[0] < 3.2: drop = True
-            elif dC[yi, xi] < 40 or dK[yi, xi] < 40 or dEf[yi, xi] < 40 or dFf[yi, xi] < 40 or dRf[yi, xi] < 40 or dLf[yi, xi] < 40 or dAf[yi, xi] < 40:
+            elif dC[yi, xi] < 40 or dK[yi, xi] < 40 or dEf[yi, xi] < 40 or dFf[yi, xi] < 40 or dRf[yi, xi] < 40 or dLf[yi, xi] < 40 or dAf[yi, xi] < 40 or dGf[yi, xi] < 40 or dXf[yi, xi] < 40:
                 d, j = kd.query([x, y]); drop = d < spt[j, 2] + 2.5
         if drop:
             removed.append(o); continue
@@ -1451,6 +1840,13 @@ for p in d['places']:
         p.update(t='lago', x=float(LK[0] + 2), y=float(LK[1] - LKR[1] - 8))
 d['fx_avalon'] = {'nevoa': AV_NEVOA, 'espada': [float(EXC[0]), float(EXC[1] - 7)]}
 for p in d['places']:
+    if p['n'] in ('Reino Ixtal', 'Reino de Aethra'):
+        p.update(n='Reino de Aethra', t='castelo', x=float(XC[0]), y=float(XC[1] + XRY + 10))
+d['fx_aethra'] = XLUZ
+for p in d['places']:
+    if p['n'] == 'Grande Arkadia':
+        p.update(t='castelo', x=1014.0, y=1618.0)
+for p in d['places']:
     if p['n'] == 'Grande Eldarya':
         p.update(t='porto', x=float(LT[0]), y=float(LT[1] + 60))
 d['fx_fey'] = LFEY
@@ -1484,5 +1880,8 @@ rb = [o['bb'] for o in NEW[NEW_R0:NEW_R1]] + [o['bb'] for o in removed if perto(
 lb = [o['bb'] for o in NEW[NEW_L0:NEW_L1]] + [o['bb'] for o in removed if perto(o, dLf)] + [caixa(dLf < 61)]
 ab = [o['bb'] for o in NEW[NEW_A0:NEW_A1]] + [o['bb'] for o in removed if perto(o, dAf) or (LAKEBOX[0] < o['x'] < LAKEBOX[2] and LAKEBOX[1] < o['y'] < LAKEBOX[3])]
 ab += [caixa(CITYA), (LAKEBOX[0] - 10, LAKEBOX[1] - 10, LAKEBOX[2] + 10, LAKEBOX[3] + 10)]
-for nome, bx in (('Velha Pulchritus', pb), ('Kálamos', kb), ('Capital das Estrelas', eb), ('Draco', fb), ('Roma', rb), ('Eldarya', lb), ('Avalon', ab)):
+gb = [o['bb'] for o in NEW[NEW_G0:NEW_G1]] + [o['bb'] for o in removed if perto(o, dGf) or o['k'] == 'castle' and abs(o['x'] - 1012) < 3] + [caixa(dGf < 8)]
+gb += [b for b in (o['bb'] for o in NEW if o['k'] == 'road' and o['pts'][-1] == list(GG['SO']))]
+xb = [o['bb'] for o in NEW[NEW_X0:NEW_X1]] + [o['bb'] for o in removed if perto(o, dXf)] + [caixa(dXf < 6)]
+for nome, bx in (('Velha Pulchritus', pb), ('Kálamos', kb), ('Capital das Estrelas', eb), ('Draco', fb), ('Roma', rb), ('Eldarya', lb), ('Avalon', ab), ('Arkadia', gb), ('Aethra', xb)):
     print(f'repintar {nome}:', ' '.join(f'{i} {j}' for i, j in blocos(bx)))

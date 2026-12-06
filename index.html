@@ -56,20 +56,22 @@ select option{background:#1f2a33;color:var(--txt)}
 <div id="msg"><p>Desenrolando o mapa…</p></div>
 <script>
 const $=s=>document.querySelector(s);
-const W=2048, TS=1024, MAXL=4, NATIVE=TS*2**MAXL/W;           // 8 px por unidade no nível mais fino
+const W=2048, TS=2048, MAXL=3, NATIVE=TS*2**MAXL/W;           // 8 px por unidade no nível mais fino
+// o mundo vai de X0 a X0+WS: de 0 a 2048 fica o mapa original; a faixa em volta (mar e o resto do continente) vem de expandir.py
+const X0=-256, WS=2688, X1=X0+WS, CX=X0+WS/2;
 const INK='#1e1c22', LABEL='#fbf7ea', ROAD='#a3473b', FOAM='#eef6ea', WALL='#ece8d8', ROOF='#56628e', MSH='#848a9c', DEEP='#22406a', SHD='#4b5370', FMD='#6b986e';
 const L={labels:true,anim:!matchMedia('(prefers-reduced-motion: reduce)').matches,clouds:true,night:false,hex:false};
 const LN=[['labels','Nomes'],['anim','Animação'],['clouds','Nuvens'],['night','Noite'],['hex','Grade hex']];
 const cvB=$('#base'),cvO=$('#ov'),bc=cvB.getContext('2d'),oc=cvO.getContext('2d');
 let DPR=1,vw=0,vh=0,data=null,places=[],sel=null,T=0;
-const cam={cx:W/2,cy:W/2,z:.4};
+const cam={cx:CX,cy:CX,z:.4};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const hex2=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
 const rgba=(h,a)=>{const [r,g,b]=hex2(h);return `rgba(${r},${g},${b},${a})`};
 const mixc=(a,b,t)=>{const A=hex2(a),B=hex2(b);return '#'+A.map((v,i)=>Math.round(v+(B[i]-v)*t).toString(16).padStart(2,'0')).join('')};
-const fitZ=()=>Math.min(vw,vh)/(W*1.04), minZ=()=>fitZ()*.85, MAXZ=NATIVE*1.6;
+const fitZ=()=>Math.min(vw,vh)/(WS*1.02), minZ=()=>fitZ()*.8, MAXZ=NATIVE*1.6;
 const w2s=(x,y)=>[(x-cam.cx)*cam.z+vw/2,(y-cam.cy)*cam.z+vh/2], s2w=(x,y)=>[(x-vw/2)/cam.z+cam.cx,(y-vh/2)/cam.z+cam.cy];
-function clampCam(){cam.z=clamp(cam.z,minZ(),MAXZ);const m=W*.08;cam.cx=clamp(cam.cx,-m+Math.min(W/2,vw/2/cam.z),W+m-Math.min(W/2,vw/2/cam.z));cam.cy=clamp(cam.cy,-m+Math.min(W/2,vh/2/cam.z),W+m-Math.min(W/2,vh/2/cam.z))}
+function clampCam(){cam.z=clamp(cam.z,minZ(),MAXZ);const m=0;cam.cx=clamp(cam.cx,X0-m+Math.min(WS/2,vw/2/cam.z),X1+m-Math.min(WS/2,vw/2/cam.z));cam.cy=clamp(cam.cy,X0-m+Math.min(WS/2,vh/2/cam.z),X1+m-Math.min(WS/2,vh/2/cam.z))}
 
 /* ---------- ladrilhos ---------- */
 const tiles=new Map();let pending=0,firstLoaded=false;
@@ -77,28 +79,29 @@ function tile(l,x,y){const k=l+'/'+x+'_'+y;let t=tiles.get(k);if(t)return t;
   t={img:new Image(),ok:false,used:0};t.img.decoding='async';pending++;
   t.img.onload=()=>{t.ok=true;pending--;dirty=true;if(l===0&&!firstLoaded){firstLoaded=true;$('#msg').classList.add('done')}};
   t.img.onerror=()=>{pending--;t.bad=true};t.img.src=`t/${l}/${x}_${y}.webp`;tiles.set(k,t);return t}
-function prune(){if(tiles.size<520)return;const arr=[...tiles.entries()].filter(([k,t])=>!k.startsWith('0/')&&!k.startsWith('1/')).sort((a,b)=>a[1].used-b[1].used);for(let i=0;i<arr.length-420;i++){arr[i][1].img.src='';tiles.delete(arr[i][0])}}
+function prune(){if(tiles.size<140)return;const arr=[...tiles.entries()].filter(([k,t])=>!k.startsWith('0/')).sort((a,b)=>a[1].used-b[1].used);for(let i=0;i<arr.length-110;i++){arr[i][1].img.src='';tiles.delete(arr[i][0])}}
 let frameNo=0;
 function drawTiles(){
   const need=cam.z*DPR, lv=clamp(Math.ceil(Math.log2(need/(TS/W))),0,MAXL);
   bc.setTransform(DPR,0,0,DPR,0,0);bc.fillStyle='#1a1d1f';bc.fillRect(0,0,vw,vh);
   // sombra do papel sobre a mesa
-  {const [x0,y0]=w2s(0,0),s=W*cam.z;bc.save();bc.shadowColor='rgba(0,0,0,.55)';bc.shadowBlur=40;bc.shadowOffsetY=12;bc.fillStyle='#e9dfc4';bc.fillRect(x0,y0,s,s);bc.restore()}
+  {const [x0,y0]=w2s(X0,X0),s=WS*cam.z;bc.save();bc.shadowColor='rgba(0,0,0,.55)';bc.shadowBlur=40;bc.shadowOffsetY=12;bc.fillStyle='#e9dfc4';bc.fillRect(x0,y0,s,s);bc.restore()}
   bc.imageSmoothingEnabled=true;bc.imageSmoothingQuality='high';
-  const n=2**lv, tw=W/n;
+  {const [x0,y0]=w2s(X0,X0);bc.save();bc.beginPath();bc.rect(x0,y0,WS*cam.z,WS*cam.z);bc.clip()}   // os ladrilhos de cima passam da borda do mundo
+  const tw=W/2**lv, n=Math.ceil(WS/tw);                // ladrilho (i, j) começa em X0 + i*tw
   const [ax,ay]=s2w(0,0),[bx,by]=s2w(vw,vh);
-  const i0=clamp(Math.floor(ax/tw),0,n-1),i1=clamp(Math.floor(bx/tw),0,n-1),j0=clamp(Math.floor(ay/tw),0,n-1),j1=clamp(Math.floor(by/tw),0,n-1);
+  const i0=clamp(Math.floor((ax-X0)/tw),0,n-1),i1=clamp(Math.floor((bx-X0)/tw),0,n-1),j0=clamp(Math.floor((ay-X0)/tw),0,n-1),j1=clamp(Math.floor((by-X0)/tw),0,n-1);
   for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
-    const [sx,sy]=w2s(i*tw,j*tw),sz=tw*cam.z+.5;let t=tile(lv,i,j);t.used=frameNo;
+    const [sx,sy]=w2s(X0+i*tw,X0+j*tw),sz=tw*cam.z+.5;let t=tile(lv,i,j);t.used=frameNo;
     if(t.ok){bc.drawImage(t.img,sx,sy,sz,sz);continue}
     // enquanto carrega: o ancestral mais próximo já carregado
     for(let up=1;up<=lv;up++){const l2=lv-up,f=2**up,pi=Math.floor(i/f),pj=Math.floor(j/f),p=tiles.get(l2+'/'+pi+'_'+pj);
       if(p&&p.ok){const sub=TS/f,ox=(i%f)*sub,oy=(j%f)*sub;bc.drawImage(p.img,ox,oy,sub,sub,sx,sy,sz,sz);p.used=frameNo;break}}}
-  frameNo++;if(frameNo%60===0)prune()}
+  bc.restore();frameNo++;if(frameNo%60===0)prune()}
 
 /* ---------- desenho por cima: nomes, rosa dos ventos, navios, nuvens ---------- */
 const F=2.1196,O=82,K=2048/3931,cv1932=(x,y)=>[(x*F-O)*K,(y*F-O)*K];
-const COMP=cv1932(175,1700),TITLE={x:24,y:20,w:330,name:'Tirnanog'};
+const COMP=[150,2130],TITLE={x:-215,y:-215,w:560,name:'Tirnanog'};
 function wrap(n){const ws=n.split(' ');const out=[];let cur='';for(const w of ws){if(cur&&(cur+' '+w).length>12){out.push(cur);cur=w}else cur=cur?cur+' '+w:w}if(cur)out.push(cur);return out}
 function label(c,text,x,y,fs,font,big,danger){c.font=font;c.textAlign='center';c.textBaseline='top';c.lineJoin='round';
   try{c.letterSpacing=big?(fs*.06)+'px':'0px'}catch(e){}
@@ -153,16 +156,16 @@ function tintCanvas(img,col,blur){const c=document.createElement('canvas');c.wid
 function makeGlow(){const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');const g=x.createRadialGradient(32,32,0,32,32,32);
   g.addColorStop(0,'rgba(255,236,170,1)');g.addColorStop(.18,'rgba(255,200,110,.75)');g.addColorStop(.5,'rgba(255,150,60,.22)');g.addColorStop(1,'rgba(255,120,40,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return c}
 function hsh2(i,k){const x=Math.sin(i*91.7+k*47.3)*24634.6345;return x-Math.floor(x)}
-const CLOUDS=Array.from({length:18},(_,i)=>({x:hsh2(i,1)*(W+900)-450,y:hsh2(i,2)*W,w:240+hsh2(i,3)*340,v:2.2+hsh2(i,4)*2.6,s:i%6,h:.1+hsh2(i,5)*.22,flip:hsh2(i,6)<.5}));
+const CLOUDS=Array.from({length:24},(_,i)=>({x:X0+hsh2(i,1)*(WS+900)-450,y:X0+hsh2(i,2)*WS,w:240+hsh2(i,3)*340,v:2.2+hsh2(i,4)*2.6,s:i%6,h:.1+hsh2(i,5)*.22,flip:hsh2(i,6)<.5}));
 const rel=()=>cam.z/fitZ();
-function cloudPos(q){const span=W+900;let x=((q.x+T*q.v*6)%span+span)%span-450;const y=q.y-T*q.v*.9;return [x,((y%W)+W)%W]}
+function cloudPos(q){const span=WS+900;let x=X0+((q.x-X0+T*q.v*6)%span+span)%span-450;const y=q.y-X0-T*q.v*.9;return [x,X0+((y%WS)+WS)%WS]}
 function drawCloudShadows(c){if(!FX.sh.length)return;const r=rel();const a=clamp(1.15-(r-1)*.04,0,1)*.2*(1-nightK*.7);if(a<.01)return;
-  c.save();c.globalCompositeOperation='multiply';c.globalAlpha=a;{const [x0,y0]=w2s(0,0);c.beginPath();c.rect(x0,y0,W*cam.z,W*cam.z);c.clip()}
+  c.save();c.globalCompositeOperation='multiply';c.globalAlpha=a;{const [x0,y0]=w2s(X0,X0);c.beginPath();c.rect(x0,y0,WS*cam.z,WS*cam.z);c.clip()}
   for(const q of CLOUDS){const [x,y]=cloudPos(q),im=FX.sh[q.s],w=q.w*cam.z,h=w*im.height/im.width;const [sx,sy]=w2s(x+q.w*.18,y+q.w*.32);
     if(sx+w/2<0||sy+h/2<0||sx-w/2>vw||sy-h/2>vh)continue;c.save();c.translate(sx,sy);if(q.flip)c.scale(-1,1);c.drawImage(im,-w/2,-h/2,w,h);c.restore()}
   c.restore()}
 function drawCloudLayer(c){if(!FX.cl.length)return;const r=rel();const base=clamp(1.2-(r-1)*.2,0,1)*.7;if(base<.01)return;c.save();
-  {const [x0,y0]=w2s(0,0);c.beginPath();c.rect(x0,y0,W*cam.z,W*cam.z);c.clip()}
+  {const [x0,y0]=w2s(X0,X0);c.beginPath();c.rect(x0,y0,WS*cam.z,WS*cam.z);c.clip()}
   for(const q of CLOUDS){const [x,y]=cloudPos(q);const ph=1+q.h*Math.max(0,r-1)*.9;   // paralaxe: nuvem mais alta "sobe" ao aproximar
     const sx=(x-cam.cx)*cam.z*ph+vw/2,sy=(y-cam.cy)*cam.z*ph+vh/2,im=FX.cl[q.s],w=q.w*cam.z*ph,h=w*im.height/im.width;
     if(sx+w/2<0||sy+h/2<0||sx-w/2>vw||sy-h/2>vh)continue;
@@ -171,7 +174,7 @@ function drawCloudLayer(c){if(!FX.cl.length)return;const r=rel();const base=clam
     if(nightK>0&&FX.cn[q.s]){c.globalAlpha=base*big*nightK*.85;c.drawImage(FX.cn[q.s],-w/2,-h/2,w,h)}c.restore()}
   c.restore()}
 function drawShoreWaves(c){if(FX.rings.length<4)return;const r=rel();const amt=clamp(.5+r*.25,0,1)*(1-nightK*.35);
-  const [x0,y0]=w2s(0,0),S=W*cam.z;c.save();c.globalCompositeOperation='screen';
+  const [x0,y0]=w2s(X0,X0),S=WS*cam.z;c.save();c.globalCompositeOperation='screen';
   for(let i=3;i>=0;i--){const p=Math.max(0,Math.sin(T*.85+i*.95));const a=Math.pow(p,2.2)*(.62-i*.1)*amt;if(a<.01)continue;c.globalAlpha=a;c.drawImage(FX.rings[i],x0,y0,S,S)}
   c.globalAlpha=.16*amt;c.drawImage(FX.rings[0],x0,y0,S,S);c.restore()}
 function drawSparkles(c){if(!data||!data.fx||!data.fx.spark)return;const r=rel();const a0=clamp((r-1.1)*.7,0,1);if(a0<.01)return;c.save();c.lineCap='round';
@@ -228,6 +231,14 @@ function drawAvalon(c){const A=data&&data.fx_avalon;if(!A)return;const z=cam.z;c
     g.addColorStop(0,`rgba(255,250,215,${(.35+.4*p)*(.5+nightK*.5)})`);g.addColorStop(1,'rgba(255,250,215,0)');c.fillStyle=g;c.beginPath();c.arc(ex,ey,r*3,0,7);c.fill();
     c.strokeStyle=`rgba(255,255,240,${.5+.4*p})`;c.lineWidth=1;c.beginPath();c.moveTo(ex-r*1.6*p,ey);c.lineTo(ex+r*1.6*p,ey);c.moveTo(ex,ey-r*2*p);c.lineTo(ex,ey+r*1.2*p);c.stroke()}
   c.restore()}
+// Reino de Aethra: os cristais dos santuários brilham na cor do seu elemento; o do Colégio passa pelas quatro
+const AE_COR={ar:[226,238,255],fogo:[255,140,60],terra:[140,230,110],agua:[90,170,255]},AE_CICLO=['terra','agua','fogo','ar'];
+function drawAethra(c){const L_=data&&data.fx_aethra;if(!L_)return;const z=cam.z;if(z<.9)return;c.save();c.globalCompositeOperation='lighter';
+  L_.forEach((p,i)=>{const [sx,sy]=w2s(p[0],p[1]);if(sx<-60||sy<-60||sx>vw+60||sy>vh+60)return;
+    let col=AE_COR[p[2]];if(p[2]==='colegio'){const f=(T*.15)%4,k=Math.floor(f),u=f-k,a=AE_COR[AE_CICLO[k]],b=AE_COR[AE_CICLO[(k+1)%4]];col=a.map((v,j)=>Math.round(v+(b[j]-v)*u))}
+    const pu=.6+.4*Math.sin(T*(p[2]==='fogo'?3.1:1.2)+i*1.7),r=clamp(2.2*z,2,12)*(p[2]==='colegio'?1.5:1)*(1+nightK*1.2),al=(.18+.5*nightK)*pu;
+    const g=c.createRadialGradient(sx,sy,0,sx,sy,r*3);g.addColorStop(0,`rgba(${col},${al})`);g.addColorStop(.4,`rgba(${col},${al*.4})`);g.addColorStop(1,`rgba(${col},0)`);
+    c.fillStyle=g;c.beginPath();c.arc(sx,sy,r*3,0,7);c.fill()});c.restore()}
 function drawConstellation(c){const K=data.fx_const,z=cam.z,st=K.stars;
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const s of st){const [x,y]=w2s(s[0],s[1]);x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
   if(x1<-60||y1<-60||x0>vw+60||y0>vh+60)return;
@@ -298,13 +309,13 @@ function drawCourtLights(c){const f=data&&data.fx_fey;if(!f)return;const z=cam.z
     c.fillStyle=g;c.beginPath();c.arc(x,y,r,0,7);c.fill()}c.restore()}
 function drawHex(c){const r=24,h=Math.sqrt(3)*r;c.save();c.strokeStyle=rgba(INK,.22);c.lineWidth=1;c.beginPath();
   const [ax,ay]=s2w(0,0),[bx,by]=s2w(vw,vh);
-  for(let q=Math.floor(Math.max(0,ax)/(1.5*r))-1;q<=Math.ceil(Math.min(W,bx)/(1.5*r))+1;q++)for(let rr=Math.floor(Math.max(0,ay)/h)-1;rr<=Math.ceil(Math.min(W,by)/h)+1;rr++){
+  for(let q=Math.floor(Math.max(X0,ax)/(1.5*r))-1;q<=Math.ceil(Math.min(X1,bx)/(1.5*r))+1;q++)for(let rr=Math.floor(Math.max(X0,ay)/h)-1;rr<=Math.ceil(Math.min(X1,by)/h)+1;rr++){
     const cx=q*1.5*r,cy=rr*h+(q%2?h/2:0);for(let k=0;k<6;k++){const a=k*Math.PI/3,[x,y]=w2s(cx+Math.cos(a)*r,cy+Math.sin(a)*r);k?c.lineTo(x,y):c.moveTo(x,y)}c.closePath()}
   c.stroke();c.restore()}
 let compassImg=null,bannerImg=null;
 function drawDeco(c){const z=cam.z;
   if(compassImg){const [x,y]=w2s(COMP[0],COMP[1]),S=300*z;c.save();c.globalAlpha=.9;c.globalCompositeOperation='multiply';c.drawImage(compassImg,x-S/2,y-S*.5,S,S*compassImg.height/compassImg.width);c.restore()}
-  {const [lx,ly]=w2s(TITLE.x,TITLE.y),bw=Math.max(TITLE.w*z,Math.min(250,vw*.42)),bh=bw*540/1800,cx=lx+bw/2,cy=ly+bh/2;
+  {const [lx,ly]=w2s(TITLE.x,TITLE.y),bw=Math.max(TITLE.w*z,Math.min(220,vw*.3)),bh=bw*540/1800,cx=lx+bw/2,cy=ly+bh/2;
     if(bannerImg)c.drawImage(bannerImg,cx-bw/2,cy-bh/2,bw,bh);
     const ty=cy+(253/540-.5)*bh,maxW=bw*.44;let fs=bh*.25;c.font=`900 ${fs}px "Cinzel Decorative",Cinzel,serif`;
     try{c.letterSpacing=(fs*.06)+'px'}catch(e){}const mw=c.measureText(TITLE.name).width;if(mw>maxW){fs*=maxW/mw;c.font=`900 ${fs}px "Cinzel Decorative",Cinzel,serif`;try{c.letterSpacing=(fs*.06)+'px'}catch(e){}}
@@ -350,7 +361,7 @@ function drawBaseFX(){const c=bc;c.setTransform(DPR,0,0,DPR,0,0);
   drawNight(c)}
 function drawOverlay(){oc.setTransform(DPR,0,0,DPR,0,0);oc.clearRect(0,0,vw,vh);
   if(L.hex)drawHex(oc);
-  drawAvalon(oc);drawTreeMist(oc);drawWorldTree(oc);drawTreeLife(oc);
+  drawAvalon(oc);drawAethra(oc);drawTreeMist(oc);drawWorldTree(oc);drawTreeLife(oc);
   drawDeco(oc);
   if(data&&L.anim){routeLens();const z=cam.z;
     (data.creatures||[]).forEach((q,i)=>{if(q[0]<340&&q[1]<330)return;const [x,y]=w2s(q[0],q[1]);if(x<-200||y<-200||x>vw+200||y>vh+200)return;const s=clamp(34*z,10,90);(i%2?drawWhale:drawSerpent)(oc,x,y,s,T+i*3)});
@@ -373,7 +384,7 @@ let tween=null,dirty=true;
 function flyTo(x,y,z,ms=700){const a={...cam},b={cx:x,cy:y,z:clamp(z,minZ(),MAXZ)},t0=performance.now();tween=now=>{const t=clamp((now-t0)/ms,0,1),e=t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
   const lz=Math.log(a.z)+(Math.log(b.z)-Math.log(a.z))*e;cam.z=Math.exp(lz);cam.cx=a.cx+(b.cx-a.cx)*e;cam.cy=a.cy+(b.cy-a.cy)*e;clampCam();dirty=true;if(t>=1)tween=null}}
 function zoomAt(sx,sy,f,ms=0){const [wx,wy]=s2w(sx,sy),nz=clamp(cam.z*f,minZ(),MAXZ);const ncx=wx-(sx-vw/2)/nz,ncy=wy-(sy-vh/2)/nz;if(ms)flyTo(ncx,ncy,nz,ms);else{cam.z=nz;cam.cx=ncx;cam.cy=ncy;clampCam();dirty=true}}
-function fit(){flyTo(W/2,W/2,fitZ(),800)}
+function fit(){flyTo(CX,CX,fitZ(),800)}
 
 /* ---------- interação ---------- */
 const stage=$('#stage');const ptrs=new Map();let moved=0,vel=[0,0],lastMove=0;

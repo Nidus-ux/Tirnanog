@@ -10,7 +10,7 @@ A raiz do repositório é o site publicado no GitHub Pages:
 |---|---|
 | `index.html` | o visualizador (canvas 2D, sem dependências além das fontes do Google) |
 | `data.json` | nomes dos lugares, rotas dos navios, criaturas, Podridão e pontos dos efeitos |
-| `t/` | pirâmide de ladrilhos WebP de 1024 px, níveis 0 a 4 |
+| `t/` | pirâmide de ladrilhos WebP de 2048 px, níveis 0 a 3 |
 | `fx/` | nuvens e anéis de onda da animação, e a copa da Árvore do Mundo, que fica por cima do mapa |
 | `banner.png`, `compass.png`, `thumb.jpg` | faixa do título, rosa dos ventos e miniatura |
 
@@ -44,8 +44,9 @@ cd ferramentas/mundo
 python3 preparar.py        # campos, ruído e objetos do mundo (uns 20 s)
 python3 arvore.py          # peças, tronco e copa da Árvore do Mundo (ilustrações em fonte/arvore)
 python3 cidades.py         # cidades desenhadas à mão; imprime os blocos de cada uma
+python3 expandir.py        # completa o continente e o mar além da borda do mapa antigo
 python3 efeitos.py         # nuvens, anéis de onda, luzes, névoa, fumaça
-W_N=2 W_K=0 python3 pintar_tudo.py & W_N=2 W_K=1 python3 pintar_tudo.py; wait   # 256 blocos, ~30 min
+W_N=2 W_K=0 python3 pintar_tudo.py & W_N=2 W_K=1 python3 pintar_tudo.py; wait   # 441 blocos, ~45 min
 python3 ladrilhos.py       # monta t/ a partir dos blocos
 ```
 
